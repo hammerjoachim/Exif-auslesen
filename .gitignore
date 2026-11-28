@@ -1,0 +1,9 @@
+.venv/
+tools/
+vendor/
+.installiert
+installation.log
+Einstellungen.json
+__pycache__/
+*.pyc
+.DS_Store

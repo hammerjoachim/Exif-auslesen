@@ -1,0 +1,117 @@
+# Exif auslesen - Installation unter Windows 10/11
+# Richtet Python und ExifTool NUR im Programmordner ein (keine Administratorrechte noetig).
+$ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+$Dir    = Split-Path -Parent $PSScriptRoot
+$Tools  = Join-Path $Dir "tools"
+$Venv   = Join-Path $Dir ".venv"
+$Py     = Join-Path $Venv "Scripts\python.exe"
+$Vendor = Join-Path $Dir "vendor\exiftool"
+$Version = ([regex]::Match((Get-Content (Join-Path $Dir "exif_auslesen\__init__.py") -Raw), '__version__ = "([^"]+)"')).Groups[1].Value
+
+function Gruen($t) { Write-Host $t -ForegroundColor Green }
+function Gelb($t)  { Write-Host $t -ForegroundColor Yellow }
+function Rot($t)   { Write-Host $t -ForegroundColor Red }
+function Ende($code) { Write-Host ""; Read-Host "Enter zum Schliessen" | Out-Null; exit $code }
+
+Write-Host ""
+Write-Host "Exif auslesen $Version - Installation fuer Windows" -ForegroundColor Cyan
+Write-Host "Programmordner: $Dir"
+Write-Host ""
+if ($Dir -match "\\Downloads\\") { Gelb "Hinweis: Der Programmordner liegt in 'Downloads'. Besser in den Benutzerordner verschieben." }
+try { Get-ChildItem -LiteralPath $Dir -Recurse -File | Unblock-File } catch {}
+New-Item -ItemType Directory -Force -Path $Tools | Out-Null
+
+# ------------------------------------------------------------------ uv
+$uv = @((Join-Path $Tools "uv.exe"), (Join-Path $Tools "bin\uv.exe")) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $uv) {
+  Write-Host "-> Lade Installationshelfer 'uv' (Astral) ..."
+  try {
+    $zip = Join-Path $env:TEMP "uv-exif.zip"
+    Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip" -OutFile $zip
+    Expand-Archive -LiteralPath $zip -DestinationPath $Tools -Force
+    Remove-Item $zip -Force
+  } catch {
+    Gelb "Direkter Download fehlgeschlagen - versuche das Installationsskript von astral.sh ..."
+    $env:UV_INSTALL_DIR = $Tools; $env:UV_NO_MODIFY_PATH = "1"; $env:INSTALLER_NO_MODIFY_PATH = "1"
+    Invoke-RestMethod https://astral.sh/uv/install.ps1 | Invoke-Expression
+  }
+  $uv = @((Join-Path $Tools "uv.exe"), (Join-Path $Tools "bin\uv.exe")) | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if (-not $uv) { Rot "uv konnte nicht installiert werden (Internetverbindung?)."; Ende 1 }
+}
+
+# ------------------------------------------------------------------ Python
+$env:UV_PYTHON_INSTALL_DIR = Join-Path $Tools "python"
+Write-Host "-> Installiere Python 3.12 (eigenstaendig im Programmordner) ..."
+& $uv python install 3.12
+if ($LASTEXITCODE -ne 0) { Rot "Python-Installation fehlgeschlagen."; Ende 1 }
+if (-not (Test-Path $Py)) {
+  & $uv venv --python 3.12 $Venv
+  if ($LASTEXITCODE -ne 0) { Rot "Python-Umgebung konnte nicht erstellt werden."; Ende 1 }
+}
+
+# ------------------------------------------------------------------ ExifTool
+if (-not (Test-Path (Join-Path $Vendor "exiftool.exe"))) {
+  Write-Host "-> Lade ExifTool fuer Windows ..."
+  $ok = $false
+  try {
+    $ver = (Invoke-WebRequest -UseBasicParsing -Uri "https://exiftool.org/ver.txt").Content.Trim()
+    $quellen = @("https://exiftool.org/exiftool-$($ver)_64.zip",
+                 "https://sourceforge.net/projects/exiftool/files/exiftool-$($ver)_64.zip/download")
+    foreach ($q in $quellen) {
+      try {
+        $zip = Join-Path $env:TEMP "exiftool-exif.zip"
+        $tmp = Join-Path $env:TEMP "exiftool-exif"
+        if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+        Invoke-WebRequest -UseBasicParsing -UserAgent "Wget" -Uri $q -OutFile $zip
+        Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
+        $exe = Get-ChildItem -LiteralPath $tmp -Recurse -Filter "exiftool*.exe" | Select-Object -First 1
+        if ($exe) {
+          New-Item -ItemType Directory -Force -Path $Vendor | Out-Null
+          Copy-Item -Path (Join-Path $exe.DirectoryName "*") -Destination $Vendor -Recurse -Force
+          Rename-Item -LiteralPath (Join-Path $Vendor $exe.Name) -NewName "exiftool.exe" -Force
+          $ok = $true
+        }
+        Remove-Item $zip -Force -ErrorAction SilentlyContinue
+        Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+        if ($ok) { break }
+      } catch { Gelb "Quelle nicht erreichbar: $q" }
+    }
+  } catch { Gelb "ExifTool-Version konnte nicht ermittelt werden." }
+  if ($ok) { Gruen "ExifTool installiert." } else { Rot "ExifTool konnte nicht installiert werden. Bitte von https://exiftool.org das 'Windows Executable' laden und als vendor\exiftool\exiftool.exe ablegen." }
+}
+
+# ------------------------------------------------------------------ Verknuepfung
+$a = Read-Host "Verknuepfung auf dem Desktop anlegen? [J/n]"
+if ($a -notmatch "^[nN]") {
+  try {
+    $ws = New-Object -ComObject WScript.Shell
+    $lnk = $ws.CreateShortcut((Join-Path ([Environment]::GetFolderPath("Desktop")) "Exif auslesen.lnk"))
+    $lnk.TargetPath = $env:ComSpec
+    $lnk.Arguments = '/c "' + (Join-Path $Dir "Exif auslesen (Windows).bat") + '"'
+    $lnk.WorkingDirectory = $Dir
+    $lnk.Description = "Exif auslesen $Version"
+    $lnk.Save()
+    Gruen "Verknuepfung angelegt: Exif auslesen"
+  } catch { Gelb "Verknuepfung konnte nicht angelegt werden: $_" }
+}
+
+# ------------------------------------------------------------------ Selbsttest
+Write-Host ""
+$env:PYTHONUTF8 = "1"
+Push-Location $Dir
+& $Py -m exif_auslesen selbsttest
+$rc = $LASTEXITCODE
+Pop-Location
+if ($rc -eq 0) {
+  New-Item -ItemType File -Force -Path (Join-Path $Dir ".installiert") | Out-Null
+  Gruen "Installation erfolgreich abgeschlossen."
+  Write-Host "Starten: Doppelklick auf 'Exif auslesen (Windows).bat' oder die Desktop-Verknuepfung."
+  Ende 0
+} else {
+  Rot "Selbsttest mit Fehlern - Details siehe oben."
+  Ende 1
+}

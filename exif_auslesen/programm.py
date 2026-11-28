@@ -1,0 +1,500 @@
+"""Exif auslesen: Fotos und Videos nach Aufnahmejahr (und auf Wunsch Monat) in Ordner einsortieren.
+
+Sicherheitsprinzip:
+- Die Originale im Quellordner werden NUR GELESEN: nie verschoben, umbenannt, veraendert oder geloescht.
+- Im Zielordner entstehen KOPIEN. Jede Kopie wird per SHA-256 mit dem Original verglichen.
+- Vorhandene Dateien im Zielordner werden nie ueberschrieben.
+- Kopiert wird erst nach deiner ausdruecklichen Bestaetigung.
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections import Counter, defaultdict
+from datetime import datetime
+from pathlib import Path
+
+from . import __version__
+
+APP = "Exif auslesen"
+PROGRAMM_DIR = Path(__file__).resolve().parent.parent
+EINSTELLUNGEN = PROGRAMM_DIR / "Einstellungen.json"
+MAC = sys.platform == "darwin"
+WINDOWS = sys.platform.startswith("win")
+
+FOTOS = {"jpg", "jpeg", "jpe", "heic", "heif", "hif", "png", "tif", "tiff", "gif", "bmp", "webp", "avif",
+         "dng", "arw", "srf", "sr2", "cr2", "cr3", "crw", "nef", "nrw", "orf", "rw2", "raf", "pef", "srw",
+         "x3f", "3fr", "iiq", "erf", "mef", "mos", "rwl", "dcr", "kdc", "insp"}
+VIDEOS = {"mov", "mp4", "m4v", "avi", "mts", "m2ts", "3gp", "mkv", "wmv", "mpg", "mpeg", "insv", "360", "lrv"}
+BEGLEIT = {"xmp", "aae", "thm", "pp3", "dop"}
+MONATE = ["Januar", "Februar", "Maerz", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
+          "November", "Dezember"]
+MONATE_KURZ = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"]
+OHNE_DATUM = "Ohne_Datum"
+BERICHTE = "_Berichte"
+# Datum im Dateinamen, z. B. IMG-20190714-WA0001.jpg (WhatsApp), Screenshot_2021-05-01, PXL_20230810_093000
+DATUM_IM_NAMEN = re.compile(r"(?<!\d)((?:19|20)\d\d)[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?!\d)")
+# Reihenfolge: echtes Aufnahmedatum zuerst; das Dateidatum zaehlt nie (aendert sich beim Kopieren)
+DATUM_TAGS = ["SubSecDateTimeOriginal", "DateTimeOriginal", "CreationDate", "CreateDate", "MediaCreateDate",
+              "TrackCreateDate", "DateTimeCreated", "DigitalCreationDateTime", "GPSDateTime"]
+
+STANDARD = {"quellordner": "", "zielordner": "", "monatsordner": False}
+
+
+# ------------------------------------------------------------------ Anzeige
+def farbe(code, t):
+    return f"\033[{code}m{t}\033[0m" if sys.stdout.isatty() else t
+
+
+def gruen(t): print(farbe(32, t))
+def gelb(t): print(farbe(33, t))
+def rot(t): print(farbe(31, t))
+def fett(t): return farbe(1, t)
+
+
+def frage(text, standard=False) -> bool:
+    wahl = " [J/n] " if standard else " [j/N] "
+    try:
+        a = input(text + wahl).strip().lower()
+    except EOFError:
+        return standard
+    if not a:
+        return standard
+    return a[0] in "jy"
+
+
+def groesse(n: float) -> str:
+    for e in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or e == "TB":
+            return f"{n:.0f} {e}" if e == "B" else f"{n:.1f} {e}"
+        n /= 1024
+    return str(n)
+
+
+def balken(i, n, text=""):
+    if not sys.stdout.isatty() or n == 0:
+        return
+    b = int(30 * i / n)
+    print(f"\r  [{'#' * b}{'.' * (30 - b)}] {i}/{n} {text[:40]:40}", end="", flush=True)
+    if i >= n:
+        print()
+
+
+# ------------------------------------------------------------------ Einstellungen
+def lade_einstellungen() -> dict:
+    e = dict(STANDARD)
+    try:
+        e.update(json.loads(EINSTELLUNGEN.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        pass
+    return e
+
+
+def speichere_einstellungen(e: dict) -> None:
+    EINSTELLUNGEN.write_text(json.dumps(e, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def ordner_waehlen(titel: str) -> str | None:
+    """Ordnerauswahl des Betriebssystems, sonst Eingabe des Pfads."""
+    pfad = None
+    try:
+        if MAC:
+            r = subprocess.run(["osascript", "-e", f'POSIX path of (choose folder with prompt "{titel}")'],
+                               capture_output=True, text=True, timeout=600)
+            pfad = r.stdout.strip() if r.returncode == 0 else None
+            if r.returncode != 0 and "-128" in r.stderr:   # abgebrochen
+                return None
+        elif WINDOWS:
+            skript = ("Add-Type -AssemblyName System.Windows.Forms;"
+                      "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;"
+                      "$f = New-Object System.Windows.Forms.FolderBrowserDialog;"
+                      f"$f.Description = '{titel}'; $f.ShowNewFolderButton = $true;"
+                      "$o = New-Object System.Windows.Forms.Form -Property @{TopMost = $true};"
+                      "if ($f.ShowDialog($o) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.SelectedPath }")
+            r = subprocess.run(["powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-Command", skript],
+                               capture_output=True, timeout=600)
+            pfad = r.stdout.decode("utf-8", "replace").strip() or None
+            if r.returncode == 0 and not pfad:
+                return None
+    except (OSError, subprocess.SubprocessError):
+        pfad = None
+    if not pfad:
+        try:
+            pfad = input(f"{titel} – Pfad eingeben (oder Ordner ins Fenster ziehen), leer = abbrechen: ").strip()
+        except EOFError:
+            return None
+        pfad = pfad.strip("'\"").replace("\\ ", " ") or None
+    return pfad
+
+
+# ------------------------------------------------------------------ ExifTool
+def finde_exiftool() -> list[str] | None:
+    if WINDOWS:
+        exe = PROGRAMM_DIR / "vendor" / "exiftool" / "exiftool.exe"
+        if exe.exists():
+            return [str(exe)]
+    else:
+        for p in sorted((PROGRAMM_DIR / "vendor").glob("Image-ExifTool-*/exiftool"), reverse=True):
+            return ["perl", str(p)] if shutil.which("perl") else [str(p)]
+    for kand in ("exiftool", "/opt/homebrew/bin/exiftool", "/usr/local/bin/exiftool"):
+        w = shutil.which(kand) or (kand if os.path.isfile(kand) else None)
+        if w:
+            return [w]
+    return None
+
+
+def exif_lesen(et: list[str], dateien: list[Path]) -> dict[str, dict]:
+    """Metadaten in Stapeln lesen (schnell, auch bei vielen tausend Dateien). Nur lesend."""
+    ergebnis: dict[str, dict] = {}
+    stapel = 300
+    for i in range(0, len(dateien), stapel):
+        teil = dateien[i:i + stapel]
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".txt", delete=False) as f:
+            f.write("\n".join(str(p) for p in teil))
+            argdatei = f.name
+        try:
+            befehl = et + ["-charset", "filename=utf8", "-json", "-api", "QuickTimeUTC=1",
+                           "-api", "LargeFileSupport=1", "-d", "%Y:%m:%d %H:%M:%S",
+                           *[f"-{t}" for t in DATUM_TAGS], "-Make", "-Model", "-@", argdatei]
+            r = subprocess.run(befehl, capture_output=True)
+            try:
+                daten = json.loads(r.stdout.decode("utf-8", "replace") or "[]")
+            except ValueError:
+                daten = []
+            for d in daten:
+                ergebnis[os.path.normcase(os.path.normpath(d.get("SourceFile", "")))] = d
+        finally:
+            os.unlink(argdatei)
+        balken(min(i + stapel, len(dateien)), len(dateien), "Metadaten lesen")
+    return ergebnis
+
+
+def datum_aus(meta: dict, name: str) -> tuple[str | None, str | None, str]:
+    """(Jahr, Monat, Quelle). Quelle: EXIF-Feld, 'Dateiname' oder 'kein Datum'."""
+    for tag in DATUM_TAGS:
+        v = str(meta.get(tag) or "")
+        m = re.match(r"((?:18|19|20)\d\d)[:\-](\d\d)[:\-](\d\d)", v)
+        if m and 1 <= int(m.group(2)) <= 12 and m.group(1) != "0000":
+            return m.group(1), m.group(2), tag
+    m = DATUM_IM_NAMEN.search(name)
+    if m:
+        return m.group(1), m.group(2), "Dateiname"
+    return None, None, "kein Datum"
+
+
+# ------------------------------------------------------------------ Dateien finden
+def art_von(p: Path) -> str:
+    e = p.suffix.lower().lstrip(".")
+    return "foto" if e in FOTOS else "video" if e in VIDEOS else "begleit" if e in BEGLEIT else "sonstig"
+
+
+def dateien_finden(quelle: Path, ziel: Path) -> list[Path]:
+    out = []
+    ziel_r = ziel.resolve()
+    for root, dirs, files in os.walk(quelle):
+        r = Path(root)
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and (r / d).resolve() != ziel_r
+                         and not d.endswith((".photoslibrary", ".app")))
+        for f in sorted(files):
+            if f.startswith(".") or f.lower() in ("thumbs.db", "desktop.ini"):
+                continue
+            out.append(r / f)
+    return out
+
+
+def zugehoerig(begleit: Path, medien: dict[tuple, Path]) -> Path | None:
+    """Begleitdatei (IMG_1.JPG.xmp, IMG_1.xmp, IMG_1.AAE) -> zugehoerige Foto-/Videodatei im selben Ordner."""
+    stamm = begleit.stem.lower()
+    ordner = str(begleit.parent).lower()
+    if (ordner, stamm) in medien:                       # IMG_1.JPG.xmp -> Stamm "img_1.jpg"
+        return medien[(ordner, stamm)]
+    kurz = stamm.split(".")[0]
+    return medien.get((ordner, "#" + kurz))             # IMG_1.xmp -> irgendein IMG_1.*
+
+
+# ------------------------------------------------------------------ Planen und Kopieren
+def zielordner_fuer(ziel: Path, jahr, monat, monatsordner: bool) -> Path:
+    if not jahr:
+        return ziel / OHNE_DATUM
+    if monatsordner:
+        return ziel / jahr / f"{monat}_{MONATE[int(monat) - 1]}"
+    return ziel / jahr
+
+
+def sha256(p: Path) -> str:
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def gleich(a: Path, b: Path) -> bool:
+    """Identische Datei? Gleiche Groesse und gleicher Zeitstempel (die Kopie behaelt ihn) gilt als gleich,
+    sonst entscheidet die SHA-256-Pruefsumme."""
+    try:
+        sa, sb = a.stat(), b.stat()
+        if sa.st_size != sb.st_size:
+            return False
+        if abs(sa.st_mtime - sb.st_mtime) <= 2:
+            return True
+        return sha256(a) == sha256(b)
+    except OSError:
+        return False
+
+
+def freier_name(ordner: Path, name: str, quelle: Path, belegt: set) -> tuple[Path, str]:
+    """Zielpfad ohne Ueberschreiben. Rueckgabe (Pfad, 'neu' | 'schon vorhanden')."""
+    p = ordner / name
+    stamm, endung = os.path.splitext(name)
+    i = 2
+    while True:
+        schluessel = os.path.normcase(str(p))
+        if schluessel not in belegt:
+            if not p.exists():
+                belegt.add(schluessel)
+                return p, "neu"
+            if gleich(quelle, p):                         # identische Datei schon kopiert (z. B. frueherer Lauf)
+                belegt.add(schluessel)
+                return p, "schon vorhanden"
+        p = ordner / f"{stamm}_{i}{endung}"
+        i += 1
+
+
+def kopieren(src: Path, dst: Path) -> str:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if MAC:
+        r = subprocess.run(["/bin/cp", "-c", "-p", str(src), str(dst)], capture_output=True)   # APFS-Klon, sonst Fehler
+        if r.returncode != 0:
+            if dst.exists():
+                dst.unlink()                              # nur die eben angelegte unvollstaendige Kopie
+            shutil.copy2(src, dst)
+    else:
+        shutil.copy2(src, dst)
+    if sha256(src) != sha256(dst):
+        dst.unlink()                                      # fehlerhafte KOPIE entfernen (nie das Original)
+        return "Fehler: Pruefsumme stimmt nicht"
+    return "kopiert"
+
+
+def auslesen(e: dict) -> None:
+    quelle, ziel = Path(e["quellordner"]), Path(e["zielordner"])
+    if not quelle.is_dir():
+        return rot(f"Quellordner nicht gefunden: {quelle}  (Festplatte angeschlossen?)")
+    if not e["zielordner"]:
+        return rot("Bitte zuerst den Zielordner festlegen.")
+    if quelle.resolve() == ziel.resolve():
+        return rot("Quell- und Zielordner duerfen nicht derselbe Ordner sein.")
+    et = finde_exiftool()
+    if not et:
+        return rot("ExifTool fehlt – bitte die Installation erneut ausfuehren.")
+    print(f"\nDurchsuche {quelle} ...")
+    alle = dateien_finden(quelle, ziel)
+    medien = [p for p in alle if art_von(p) in ("foto", "video")]
+    begleit = [p for p in alle if art_von(p) == "begleit"]
+    sonstige = [p for p in alle if art_von(p) == "sonstig"]
+    print(f"  {len(medien)} Fotos/Videos, {len(begleit)} Begleitdateien, {len(sonstige)} sonstige Dateien (werden nicht kopiert)")
+    if not medien:
+        return gelb("Keine Fotos oder Videos gefunden.")
+    meta = exif_lesen(et, medien)
+
+    # Plan: jede Foto-/Videodatei bekommt Jahr/Monat, Begleitdateien folgen ihrer Aufnahme
+    zeilen = []
+    nach_stamm: dict[tuple, Path] = {}
+    info: dict[Path, dict] = {}
+    for p in medien:
+        m = meta.get(os.path.normcase(os.path.normpath(str(p))), {})
+        jahr, monat, herkunft = datum_aus(m, p.name)
+        info[p] = {"jahr": jahr, "monat": monat, "quelle_datum": herkunft,
+                   "kamera": " ".join(x for x in (str(m.get("Make") or ""), str(m.get("Model") or "")) if x).strip(),
+                   "datum": next((str(m[t]) for t in DATUM_TAGS if m.get(t)), "")}
+        nach_stamm[(str(p.parent).lower(), p.name.lower())] = p
+        nach_stamm.setdefault((str(p.parent).lower(), "#" + p.stem.lower()), p)
+    belegt: set = set()
+    plan = []   # (quelle, ziel, status, info)
+    ziel_von: dict[Path, Path] = {}
+    for p in sorted(medien, key=lambda x: (info[x]["jahr"] or "9999", info[x]["monat"] or "99", str(x))):
+        i = info[p]
+        ordner = zielordner_fuer(ziel, i["jahr"], i["monat"], e["monatsordner"])
+        z, status = freier_name(ordner, p.name, p, belegt)
+        ziel_von[p] = z
+        plan.append((p, z, status, i))
+    for b in begleit:
+        haupt = zugehoerig(b, nach_stamm)
+        i = info[haupt] if haupt else {"jahr": None, "monat": None, "quelle_datum": "Begleitdatei ohne Foto", "kamera": "", "datum": ""}
+        ordner = zielordner_fuer(ziel, i["jahr"], i["monat"], e["monatsordner"])
+        name = b.name
+        if haupt and ziel_von[haupt].name != haupt.name:
+            # Foto bekam wegen eines gleichen Namens "_2": Begleitdatei passend benennen (IMG_2.JPG.xmp / IMG_2.xmp)
+            neu = ziel_von[haupt]
+            name = neu.name + b.name[len(haupt.name):] if b.name.lower().startswith(haupt.name.lower()) \
+                else neu.stem + b.name[len(b.name.split(".")[0]):]
+        z, status = freier_name(ordner, name, b, belegt)
+        plan.append((b, z, status, i))
+
+    # Vorschau
+    neu = [x for x in plan if x[2] == "neu"]
+    vorhanden = len(plan) - len(neu)
+    je_jahr = Counter((x[3]["jahr"] or OHNE_DATUM) for x in plan if art_von(x[0]) != "begleit")
+    je_monat = defaultdict(Counter)
+    for x in plan:
+        if x[3]["jahr"] and art_von(x[0]) != "begleit":
+            je_monat[x[3]["jahr"]][x[3]["monat"]] += 1
+    aus_namen = sum(1 for x in plan if x[3]["quelle_datum"] == "Dateiname")
+    print("\n" + fett("Vorschau – so wird einsortiert:"))
+    for jahr in sorted(je_jahr):
+        monate = "  ".join(f"{MONATE_KURZ[int(mo) - 1]} {n}" for mo, n in sorted(je_monat[jahr].items())) if jahr != OHNE_DATUM else "kein Aufnahmedatum gefunden"
+        print(f"  {jahr:11} {je_jahr[jahr]:6} Dateien   {monate}")
+    bytes_neu = sum(x[0].stat().st_size for x in neu)
+    print(f"\n  Neu zu kopieren: {len(neu)} Dateien ({groesse(bytes_neu)})"
+          + (f" · schon vorhanden (identisch): {vorhanden}" if vorhanden else ""))
+    if aus_namen:
+        gelb(f"  {aus_namen} Datei(en) ohne Aufnahmedatum in der Datei: Jahr/Monat aus dem Dateinamen.")
+    if je_jahr.get(OHNE_DATUM):
+        gelb(f"  {je_jahr[OHNE_DATUM]} Datei(en) ganz ohne Datum kommen nach „{OHNE_DATUM}“.")
+    print(f"  Ablage: {ziel}{os.sep}<Jahr>" + (f"{os.sep}<Monat>" if e["monatsordner"] else "") + f"{os.sep}<Dateiname>")
+    try:
+        frei = shutil.disk_usage(ziel if ziel.exists() else ziel.parent).free
+        if frei < bytes_neu * 1.05:
+            rot(f"  Achtung: Auf dem Ziel sind nur {groesse(frei)} frei!")
+    except OSError:
+        pass
+    print("  Die Originale bleiben unveraendert. Es werden nur Kopien angelegt.")
+    if not neu:
+        gruen("\nAlles ist schon einsortiert – nichts zu tun.")
+        bericht(ziel, plan, {}, sonstige)
+        return
+    if not frage("\nJetzt kopieren?"):
+        print("Nichts kopiert.")
+        return
+
+    # Kopieren
+    ergebnis = {}
+    for n, (src, dst, status, _) in enumerate(neu, 1):
+        try:
+            ergebnis[src] = kopieren(src, dst)
+        except OSError as fehler:
+            ergebnis[src] = f"Fehler: {fehler}"
+        balken(n, len(neu), src.name)
+    fehler = [s for s, v in ergebnis.items() if v != "kopiert"]
+    pfad = bericht(ziel, plan, ergebnis, sonstige)
+    if fehler:
+        rot(f"\n{len(neu) - len(fehler)} kopiert, {len(fehler)} Fehler – Details im Bericht.")
+    else:
+        gruen(f"\nFertig: {len(neu)} Dateien kopiert und per SHA-256 geprueft. Originale unveraendert.")
+    print(f"Bericht: {pfad}")
+
+
+def bericht(ziel: Path, plan, ergebnis: dict, sonstige: list[Path]) -> Path:
+    """CSV-Liste (Numbers/Excel) aller Dateien mit Jahr, Monat, Datumsquelle und Ziel."""
+    d = ziel / BERICHTE
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / f"Exif_Bericht_{datetime.now():%Y-%m-%d_%H%M%S}.csv"
+    with open(p, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f, delimiter=";")
+        w.writerow(["Datei", "Art", "Jahr", "Monat", "Aufnahmedatum", "Datum aus", "Kamera", "Ziel", "Status"])
+        for src, dst, status, i in plan:
+            st = ergebnis.get(src, "schon vorhanden (identisch)" if status != "neu" else "nicht kopiert")
+            w.writerow([str(src), art_von(src), i["jahr"] or "", MONATE[int(i["monat"]) - 1] if i["monat"] else "",
+                        i["datum"], i["quelle_datum"], i["kamera"], str(dst), st])
+        for s in sonstige:
+            w.writerow([str(s), "sonstig", "", "", "", "", "", "", "uebersprungen (keine Foto-/Videodatei)"])
+    return p
+
+
+# ------------------------------------------------------------------ Menue
+def ordner_festlegen(e: dict, art: str) -> None:
+    if art == "quelle":
+        p = ordner_waehlen("Quellordner mit den Fotos waehlen")
+    else:
+        p = ordner_waehlen("Zielordner fuer die sortierten Kopien waehlen")
+    if not p:
+        return print("Keine Auswahl – unveraendert.")
+    pfad = Path(p).expanduser()
+    if art == "quelle" and not pfad.is_dir():
+        return rot(f"Ordner nicht gefunden: {pfad}")
+    if art == "ziel" and not pfad.exists():
+        if not frage(f"Den Ordner „{pfad}“ gibt es noch nicht. Anlegen?", True):
+            return
+        pfad.mkdir(parents=True)
+    e["quellordner" if art == "quelle" else "zielordner"] = str(pfad)
+    speichere_einstellungen(e)
+    gruen("Gespeichert.")
+
+
+def selbsttest() -> int:
+    et = finde_exiftool()
+    print(f"{APP} {__version__}")
+    print("Python  :", sys.version.split()[0])
+    if not et:
+        rot("ExifTool: fehlt")
+        return 1
+    r = subprocess.run(et + ["-ver"], capture_output=True, text=True)
+    print("ExifTool:", r.stdout.strip() or r.stderr.strip())
+    return 0 if r.returncode == 0 else 1
+
+
+def menue() -> None:
+    e = lade_einstellungen()
+    print(fett(f"\n{APP} {__version__}") + " – Fotos und Videos nach Aufnahmejahr einsortieren")
+    print("Die Originale werden nur gelesen. Es werden Kopien angelegt, erst nach deiner Bestaetigung.")
+    if not e["quellordner"]:
+        print("\nZuerst den Quellordner festlegen (dort liegen deine Fotos):")
+        ordner_festlegen(e, "quelle")
+    if e["quellordner"] and not e["zielordner"]:
+        print("\nJetzt den Zielordner festlegen (dort entstehen die Jahresordner):")
+        ordner_festlegen(e, "ziel")
+    while True:
+        print("\n" + "-" * 60)
+        print(f"Quellordner : {e['quellordner'] or '– nicht festgelegt –'}")
+        print(f"Zielordner  : {e['zielordner'] or '– nicht festgelegt –'}")
+        print(f"Ablage      : <Jahr>{'/<Monat>' if e['monatsordner'] else ''}   (Monatsordner: {'ein' if e['monatsordner'] else 'aus'})")
+        print("-" * 60)
+        print("  1  Fotos auslesen und einsortieren (mit Vorschau)")
+        print("  2  Quellordner aendern")
+        print("  3  Zielordner aendern")
+        print("  4  Monatsordner ein-/ausschalten")
+        print("  5  Zielordner im " + ("Finder" if MAC else "Explorer" if WINDOWS else "Dateimanager") + " oeffnen")
+        print("  0  Beenden")
+        try:
+            w = input("Auswahl: ").strip()
+        except EOFError:
+            return
+        if w == "1":
+            auslesen(e)
+        elif w == "2":
+            ordner_festlegen(e, "quelle")
+        elif w == "3":
+            ordner_festlegen(e, "ziel")
+        elif w == "4":
+            e["monatsordner"] = not e["monatsordner"]
+            speichere_einstellungen(e)
+            gruen("Monatsordner " + ("eingeschaltet: <Jahr>/<MM_Monat>" if e["monatsordner"] else "ausgeschaltet: nur <Jahr>"))
+        elif w == "5" and e["zielordner"]:
+            z = e["zielordner"]
+            if MAC:
+                subprocess.run(["open", z])
+            elif WINDOWS:
+                os.startfile(z)  # type: ignore[attr-defined]
+        elif w in ("0", "q"):
+            return
+
+
+def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "selbsttest":
+        return selbsttest()
+    if len(sys.argv) > 1 and sys.argv[1] == "auslesen":    # ohne Menue (z. B. fuer Automatisierung)
+        auslesen(lade_einstellungen())
+        return 0
+    try:
+        menue()
+    except KeyboardInterrupt:
+        print("\nAbgebrochen.")
+    return 0

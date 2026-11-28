@@ -1,0 +1,24 @@
+# Exif auslesen
+
+Liest aus vielen Fotos und Videos das **Aufnahmejahr und den Aufnahmemonat** und legt **Kopien** nach Jahr geordnet
+ab (auf Wunsch mit Monatsordnern). Der Quellordner wird einmal festgelegt und gemerkt.
+
+**Die Originale werden niemals verändert.** Das Programm liest nur. Erst nach deiner Bestätigung legt es Kopien an
+und prüft jede per SHA-256.
+
+Läuft auf **macOS** und **Windows 10/11**. Python und ExifTool werden nur im Programmordner eingerichtet.
+
+## Download
+
+Jede ZIP-Datei ist eine **vollständige, eigenständige Installation**.
+
+| Version | Inhalt | Download | Versionszweig |
+|---|---|---|---|
+| **1.0.0** (aktuell) | Erste Version: Ablage nach Jahr (optional Monat), Datum aus EXIF bzw. Dateiname, Vorschau vor dem Kopieren, SHA-256-Prüfung, CSV-Bericht, Mac und Windows | [Exif-auslesen-1.0.0.zip](downloads/Exif-auslesen-1.0.0.zip?raw=true) | [version-1.0.0](../../tree/version-1.0.0) |
+
+## Installation und Bedienung
+
+Siehe [LIESMICH.md](LIESMICH.md).
+
+- **Mac:** ZIP entpacken und `Installieren.command` mit Rechtsklick → Öffnen starten, danach `Exif auslesen.command`.
+- **Windows:** ZIP entpacken und `Installieren (Windows).bat` doppelklicken, danach `Exif auslesen (Windows).bat`.
