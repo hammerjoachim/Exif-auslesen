@@ -61,6 +61,14 @@ Das Änderungsdatum der Datei wird bewusst **nicht** verwendet, weil es sich bei
 **Begleitdateien** (`.xmp`, `.aae`) kommen in denselben Ordner wie ihr Foto. Andere Dateien (z. B. `.txt`) werden
 nicht kopiert, stehen aber im Bericht.
 
+## Zusammen mit dem Foto-Archiv
+
+Wähle als **Zielordner einen Ordner im Archiv des Foto-Archivs**, z. B. `/Volumes/G-DRIVE/Reisen/Fotos`. Das Foto-Archiv
+(ab Version 2.2) erkennt die Ausgabe von „Exif auslesen“ an den Jahresordnern und am Exif-Bericht automatisch als
+**📷 Fotos**. Es zeigt in der Übersicht pro Jahr eine Zeile mit den Monaten, nimmt Jahr und Monat notfalls aus den
+Ordnernamen und lässt `_Berichte` aus. Kommen Fotos dazu: erst hier **„Fotos auslesen“**, dann im Foto-Archiv
+**„＋ Neue Fotos ergänzen“**.
+
 ## Neue Fotos dazu (z. B. monatlich)
 
 Einfach neue Fotos in den Quellordner legen und wieder **„1“** wählen. Schon kopierte Dateien erkennt das Programm
