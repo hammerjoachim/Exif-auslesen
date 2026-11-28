@@ -14,11 +14,14 @@ Jede ZIP-Datei ist eine **vollständige, eigenständige Installation**.
 
 | Version | Inhalt | Download | Versionszweig |
 |---|---|---|---|
-| **1.0.0** (aktuell) | Erste Version: Ablage nach Jahr (optional Monat), Datum aus EXIF bzw. Dateiname, Vorschau vor dem Kopieren, SHA-256-Prüfung, CSV-Bericht, Mac und Windows | [Exif-auslesen-1.0.0.zip](downloads/Exif-auslesen-1.0.0.zip?raw=true) | [version-1.0.0](../../tree/version-1.0.0) |
+| **1.1.0** (aktuell) | **Weboberfläche im Browser**: Ordner wählen, Vorschau mit Jahres- und Monatsübersicht, Dateiliste je Jahr, Kopieren mit Fortschritt, Bericht öffnen; Textmenü weiterhin über „Exif auslesen Terminal“ | [Exif-auslesen-1.1.0.zip](downloads/Exif-auslesen-1.1.0.zip?raw=true) | [version-1.1.0](../../tree/version-1.1.0) |
+| **1.0.0** | Erste Version: Ablage nach Jahr (optional Monat), Datum aus EXIF bzw. Dateiname, Vorschau vor dem Kopieren, SHA-256-Prüfung, CSV-Bericht, Mac und Windows | [Exif-auslesen-1.0.0.zip](downloads/Exif-auslesen-1.0.0.zip?raw=true) | [version-1.0.0](../../tree/version-1.0.0) |
 
 ## Installation und Bedienung
 
 Siehe [LIESMICH.md](LIESMICH.md).
+
+Bedient wird das Programm über eine **Oberfläche im Browser**, die nur auf deinem Rechner läuft.
 
 - **Mac:** ZIP entpacken und `Installieren.command` mit Rechtsklick → Öffnen starten, danach `Exif auslesen.command`.
 - **Windows:** ZIP entpacken und `Installieren (Windows).bat` doppelklicken, danach `Exif auslesen (Windows).bat`.

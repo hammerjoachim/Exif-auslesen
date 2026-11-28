@@ -1,0 +1,19 @@
+@echo off
+rem Exif auslesen - Textmenue ohne Browser
+chcp 65001 >nul
+cd /d "%~dp0"
+set PYTHONUTF8=1
+set PYTHONIOENCODING=utf-8
+title Exif auslesen
+if not exist ".venv\Scripts\python.exe" (
+  echo Die Installation fehlt noch - starte die Installation ...
+  call "%~dp0Installieren (Windows).bat"
+  exit /b
+)
+if not exist ".installiert" (
+  call "%~dp0Installieren (Windows).bat"
+  exit /b
+)
+".venv\Scripts\python.exe" -m exif_auslesen %*
+echo.
+pause

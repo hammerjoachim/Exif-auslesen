@@ -1,5 +1,5 @@
 @echo off
-rem Exif auslesen - Start
+rem Exif auslesen - Start mit Oberflaeche im Browser. Dieses Fenster bitte offen lassen.
 chcp 65001 >nul
 cd /d "%~dp0"
 set PYTHONUTF8=1
@@ -14,6 +14,6 @@ if not exist ".installiert" (
   call "%~dp0Installieren (Windows).bat"
   exit /b
 )
-".venv\Scripts\python.exe" -m exif_auslesen %*
+".venv\Scripts\python.exe" -m exif_auslesen web %*
 echo.
 pause

@@ -1,5 +1,6 @@
 #!/bin/bash
-# Startet "Exif auslesen". Beim ersten Start wird automatisch alles Noetige installiert.
+# Startet "Exif auslesen" mit Oberflaeche im Browser. Beim ersten Start wird alles Noetige installiert.
+# Dieses Fenster offen lassen; beenden mit "Beenden" in der Oberflaeche.
 DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$DIR" || exit 1
 if [ ! -f "$DIR/.installiert" ] || [ ! -x "$DIR/.venv/bin/python" ]; then
@@ -8,9 +9,9 @@ if [ ! -f "$DIR/.installiert" ] || [ ! -x "$DIR/.venv/bin/python" ]; then
 fi
 # caffeinate verhindert den Ruhezustand waehrend langer Kopiervorgaenge
 if command -v caffeinate >/dev/null 2>&1; then
-  caffeinate -dimsu "$DIR/.venv/bin/python" -m exif_auslesen "$@"
+  caffeinate -dimsu "$DIR/.venv/bin/python" -m exif_auslesen web "$@"
 else
-  "$DIR/.venv/bin/python" -m exif_auslesen "$@"
+  "$DIR/.venv/bin/python" -m exif_auslesen web "$@"
 fi
 echo
 read -r -p "Zum Schliessen Enter druecken ..." _

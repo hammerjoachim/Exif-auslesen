@@ -101,8 +101,8 @@ def speichere_einstellungen(e: dict) -> None:
     EINSTELLUNGEN.write_text(json.dumps(e, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-def ordner_waehlen(titel: str) -> str | None:
-    """Ordnerauswahl des Betriebssystems, sonst Eingabe des Pfads."""
+def ordner_dialog(titel: str) -> str | None:
+    """Nur die Ordnerauswahl des Betriebssystems. None = abgebrochen oder nicht verfuegbar."""
     pfad = None
     try:
         if MAC:
@@ -125,6 +125,12 @@ def ordner_waehlen(titel: str) -> str | None:
                 return None
     except (OSError, subprocess.SubprocessError):
         pfad = None
+    return pfad
+
+
+def ordner_waehlen(titel: str) -> str | None:
+    """Ordnerauswahl des Betriebssystems, sonst Eingabe des Pfads (Terminal)."""
+    pfad = ordner_dialog(titel)
     if not pfad:
         try:
             pfad = input(f"{titel} – Pfad eingeben (oder Ordner ins Fenster ziehen), leer = abbrechen: ").strip()
@@ -150,7 +156,7 @@ def finde_exiftool() -> list[str] | None:
     return None
 
 
-def exif_lesen(et: list[str], dateien: list[Path]) -> dict[str, dict]:
+def exif_lesen(et: list[str], dateien: list[Path], melde=None) -> dict[str, dict]:
     """Metadaten in Stapeln lesen (schnell, auch bei vielen tausend Dateien). Nur lesend."""
     ergebnis: dict[str, dict] = {}
     stapel = 300
@@ -172,7 +178,10 @@ def exif_lesen(et: list[str], dateien: list[Path]) -> dict[str, dict]:
                 ergebnis[os.path.normcase(os.path.normpath(d.get("SourceFile", "")))] = d
         finally:
             os.unlink(argdatei)
-        balken(min(i + stapel, len(dateien)), len(dateien), "Metadaten lesen")
+        if melde:
+            melde("Metadaten lesen", min(i + stapel, len(dateien)), len(dateien))
+        else:
+            balken(min(i + stapel, len(dateien)), len(dateien), "Metadaten lesen")
     return ergebnis
 
 
@@ -284,29 +293,34 @@ def kopieren(src: Path, dst: Path) -> str:
     return "kopiert"
 
 
-def auslesen(e: dict) -> None:
-    quelle, ziel = Path(e["quellordner"]), Path(e["zielordner"])
+class Fehler(Exception):
+    pass
+
+
+def planen(e: dict, melde=None) -> dict:
+    """Liest alle Dateien des Quellordners und plant die Ablage. Nur lesend - es wird nichts kopiert.
+    melde(text, i, n): optionaler Fortschritt."""
+    melde = melde or (lambda t, i, n: None)
+    quelle, ziel = Path(e["quellordner"] or ""), Path(e["zielordner"] or "")
+    if not e["quellordner"]:
+        raise Fehler("Bitte zuerst den Quellordner festlegen.")
     if not quelle.is_dir():
-        return rot(f"Quellordner nicht gefunden: {quelle}  (Festplatte angeschlossen?)")
+        raise Fehler(f"Quellordner nicht gefunden: {quelle} (Festplatte angeschlossen?)")
     if not e["zielordner"]:
-        return rot("Bitte zuerst den Zielordner festlegen.")
+        raise Fehler("Bitte zuerst den Zielordner festlegen.")
     if quelle.resolve() == ziel.resolve():
-        return rot("Quell- und Zielordner duerfen nicht derselbe Ordner sein.")
+        raise Fehler("Quell- und Zielordner dürfen nicht derselbe Ordner sein.")
     et = finde_exiftool()
     if not et:
-        return rot("ExifTool fehlt – bitte die Installation erneut ausfuehren.")
-    print(f"\nDurchsuche {quelle} ...")
+        raise Fehler("ExifTool fehlt – bitte die Installation erneut ausführen.")
+    melde("Dateien suchen", 0, 0)
     alle = dateien_finden(quelle, ziel)
     medien = [p for p in alle if art_von(p) in ("foto", "video")]
     begleit = [p for p in alle if art_von(p) == "begleit"]
     sonstige = [p for p in alle if art_von(p) == "sonstig"]
-    print(f"  {len(medien)} Fotos/Videos, {len(begleit)} Begleitdateien, {len(sonstige)} sonstige Dateien (werden nicht kopiert)")
-    if not medien:
-        return gelb("Keine Fotos oder Videos gefunden.")
-    meta = exif_lesen(et, medien)
+    meta = exif_lesen(et, medien, melde) if medien else {}
 
     # Plan: jede Foto-/Videodatei bekommt Jahr/Monat, Begleitdateien folgen ihrer Aufnahme
-    zeilen = []
     nach_stamm: dict[tuple, Path] = {}
     info: dict[Path, dict] = {}
     for p in medien:
@@ -320,12 +334,15 @@ def auslesen(e: dict) -> None:
     belegt: set = set()
     plan = []   # (quelle, ziel, status, info)
     ziel_von: dict[Path, Path] = {}
-    for p in sorted(medien, key=lambda x: (info[x]["jahr"] or "9999", info[x]["monat"] or "99", str(x))):
+    reihe = sorted(medien, key=lambda x: (info[x]["jahr"] or "9999", info[x]["monat"] or "99", str(x)))
+    for n, p in enumerate(reihe, 1):
         i = info[p]
         ordner = zielordner_fuer(ziel, i["jahr"], i["monat"], e["monatsordner"])
         z, status = freier_name(ordner, p.name, p, belegt)
         ziel_von[p] = z
         plan.append((p, z, status, i))
+        if n % 200 == 0:
+            melde("Zielordner prüfen", n, len(reihe))
     for b in begleit:
         haupt = zugehoerig(b, nach_stamm)
         i = info[haupt] if haupt else {"jahr": None, "monat": None, "quelle_datum": "Begleitdatei ohne Foto", "kamera": "", "datum": ""}
@@ -333,63 +350,86 @@ def auslesen(e: dict) -> None:
         name = b.name
         if haupt and ziel_von[haupt].name != haupt.name:
             # Foto bekam wegen eines gleichen Namens "_2": Begleitdatei passend benennen (IMG_2.JPG.xmp / IMG_2.xmp)
-            neu = ziel_von[haupt]
-            name = neu.name + b.name[len(haupt.name):] if b.name.lower().startswith(haupt.name.lower()) \
-                else neu.stem + b.name[len(b.name.split(".")[0]):]
+            neu_ = ziel_von[haupt]
+            name = neu_.name + b.name[len(haupt.name):] if b.name.lower().startswith(haupt.name.lower()) \
+                else neu_.stem + b.name[len(b.name.split(".")[0]):]
         z, status = freier_name(ordner, name, b, belegt)
         plan.append((b, z, status, i))
 
-    # Vorschau
+    # Zusammenfassung
     neu = [x for x in plan if x[2] == "neu"]
-    vorhanden = len(plan) - len(neu)
     je_jahr = Counter((x[3]["jahr"] or OHNE_DATUM) for x in plan if art_von(x[0]) != "begleit")
     je_monat = defaultdict(Counter)
     for x in plan:
         if x[3]["jahr"] and art_von(x[0]) != "begleit":
             je_monat[x[3]["jahr"]][x[3]["monat"]] += 1
-    aus_namen = sum(1 for x in plan if x[3]["quelle_datum"] == "Dateiname")
-    print("\n" + fett("Vorschau – so wird einsortiert:"))
-    for jahr in sorted(je_jahr):
-        monate = "  ".join(f"{MONATE_KURZ[int(mo) - 1]} {n}" for mo, n in sorted(je_monat[jahr].items())) if jahr != OHNE_DATUM else "kein Aufnahmedatum gefunden"
-        print(f"  {jahr:11} {je_jahr[jahr]:6} Dateien   {monate}")
     bytes_neu = sum(x[0].stat().st_size for x in neu)
-    print(f"\n  Neu zu kopieren: {len(neu)} Dateien ({groesse(bytes_neu)})"
-          + (f" · schon vorhanden (identisch): {vorhanden}" if vorhanden else ""))
-    if aus_namen:
-        gelb(f"  {aus_namen} Datei(en) ohne Aufnahmedatum in der Datei: Jahr/Monat aus dem Dateinamen.")
-    if je_jahr.get(OHNE_DATUM):
-        gelb(f"  {je_jahr[OHNE_DATUM]} Datei(en) ganz ohne Datum kommen nach „{OHNE_DATUM}“.")
-    print(f"  Ablage: {ziel}{os.sep}<Jahr>" + (f"{os.sep}<Monat>" if e["monatsordner"] else "") + f"{os.sep}<Dateiname>")
     try:
         frei = shutil.disk_usage(ziel if ziel.exists() else ziel.parent).free
-        if frei < bytes_neu * 1.05:
-            rot(f"  Achtung: Auf dem Ziel sind nur {groesse(frei)} frei!")
     except OSError:
-        pass
-    print("  Die Originale bleiben unveraendert. Es werden nur Kopien angelegt.")
-    if not neu:
-        gruen("\nAlles ist schon einsortiert – nichts zu tun.")
-        bericht(ziel, plan, {}, sonstige)
-        return
-    if not frage("\nJetzt kopieren?"):
-        print("Nichts kopiert.")
-        return
+        frei = None
+    return {"quelle": quelle, "ziel": ziel, "plan": plan, "sonstige": sonstige,
+            "medien": len(medien), "begleit": len(begleit), "neu": len(neu), "vorhanden": len(plan) - len(neu),
+            "bytes_neu": bytes_neu, "frei": frei, "je_jahr": dict(je_jahr),
+            "je_monat": {j: dict(m) for j, m in je_monat.items()},
+            "aus_namen": sum(1 for x in plan if x[3]["quelle_datum"] == "Dateiname"),
+            "monatsordner": e["monatsordner"]}
 
-    # Kopieren
+
+def ausfuehren(pl: dict, melde=None) -> dict:
+    """Kopiert alle neuen Dateien des Plans (nach Bestaetigung). Originale werden nur gelesen."""
+    melde = melde or (lambda t, i, n: None)
+    neu = [x for x in pl["plan"] if x[2] == "neu"]
     ergebnis = {}
     for n, (src, dst, status, _) in enumerate(neu, 1):
         try:
             ergebnis[src] = kopieren(src, dst)
         except OSError as fehler:
             ergebnis[src] = f"Fehler: {fehler}"
-        balken(n, len(neu), src.name)
-    fehler = [s for s, v in ergebnis.items() if v != "kopiert"]
-    pfad = bericht(ziel, plan, ergebnis, sonstige)
-    if fehler:
-        rot(f"\n{len(neu) - len(fehler)} kopiert, {len(fehler)} Fehler – Details im Bericht.")
+        melde(src.name, n, len(neu))
+    fehler = [str(s) for s, v in ergebnis.items() if v != "kopiert"]
+    pfad = bericht(pl["ziel"], pl["plan"], ergebnis, pl["sonstige"])
+    return {"kopiert": len(neu) - len(fehler), "fehler": fehler, "bericht": str(pfad)}
+
+
+def auslesen(e: dict) -> None:
+    """Ablauf im Terminal: Vorschau, Rueckfrage, Kopieren."""
+    print(f"\nDurchsuche {e['quellordner']} ...")
+    try:
+        pl = planen(e, lambda t, i, n: balken(i, n, t) if n else None)
+    except Fehler as f:
+        return rot(str(f))
+    print(f"  {pl['medien']} Fotos/Videos, {pl['begleit']} Begleitdateien, {len(pl['sonstige'])} sonstige Dateien (werden nicht kopiert)")
+    if not pl["medien"]:
+        return gelb("Keine Fotos oder Videos gefunden.")
+    print("\n" + fett("Vorschau – so wird einsortiert:"))
+    for jahr in sorted(pl["je_jahr"]):
+        monate = "  ".join(f"{MONATE_KURZ[int(mo) - 1]} {n}" for mo, n in sorted(pl["je_monat"].get(jahr, {}).items())) \
+            if jahr != OHNE_DATUM else "kein Aufnahmedatum gefunden"
+        print(f"  {jahr:11} {pl['je_jahr'][jahr]:6} Dateien   {monate}")
+    print(f"\n  Neu zu kopieren: {pl['neu']} Dateien ({groesse(pl['bytes_neu'])})"
+          + (f" · schon vorhanden (identisch): {pl['vorhanden']}" if pl["vorhanden"] else ""))
+    if pl["aus_namen"]:
+        gelb(f"  {pl['aus_namen']} Datei(en) ohne Aufnahmedatum in der Datei: Jahr/Monat aus dem Dateinamen.")
+    if pl["je_jahr"].get(OHNE_DATUM):
+        gelb(f"  {pl['je_jahr'][OHNE_DATUM]} Datei(en) ganz ohne Datum kommen nach „{OHNE_DATUM}“.")
+    print(f"  Ablage: {pl['ziel']}{os.sep}<Jahr>" + (f"{os.sep}<Monat>" if e["monatsordner"] else "") + f"{os.sep}<Dateiname>")
+    if pl["frei"] is not None and pl["frei"] < pl["bytes_neu"] * 1.05:
+        rot(f"  Achtung: Auf dem Ziel sind nur {groesse(pl['frei'])} frei!")
+    print("  Die Originale bleiben unveraendert. Es werden nur Kopien angelegt.")
+    if not pl["neu"]:
+        gruen("\nAlles ist schon einsortiert – nichts zu tun.")
+        bericht(pl["ziel"], pl["plan"], {}, pl["sonstige"])
+        return
+    if not frage("\nJetzt kopieren?"):
+        print("Nichts kopiert.")
+        return
+    erg = ausfuehren(pl, lambda t, i, n: balken(i, n, t))
+    if erg["fehler"]:
+        rot(f"\n{erg['kopiert']} kopiert, {len(erg['fehler'])} Fehler – Details im Bericht.")
     else:
-        gruen(f"\nFertig: {len(neu)} Dateien kopiert und per SHA-256 geprueft. Originale unveraendert.")
-    print(f"Bericht: {pfad}")
+        gruen(f"\nFertig: {erg['kopiert']} Dateien kopiert und per SHA-256 geprueft. Originale unveraendert.")
+    print(f"Bericht: {erg['bericht']}")
 
 
 def bericht(ziel: Path, plan, ergebnis: dict, sonstige: list[Path]) -> Path:
@@ -488,6 +528,9 @@ def menue() -> None:
 
 
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "web":           # Oberflaeche im Browser
+        from .webserver import starten
+        return starten(browser="--kein-browser" not in sys.argv)
     if len(sys.argv) > 1 and sys.argv[1] == "selbsttest":
         return selbsttest()
     if len(sys.argv) > 1 and sys.argv[1] == "auslesen":    # ohne Menue (z. B. fuer Automatisierung)

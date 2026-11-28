@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exif auslesen</title>
+<style>
+:root {
+  --bg: #f4f5f7; --flaeche: #ffffff; --text: #1f2937; --grau: #6b7280; --linie: #e5e7eb;
+  --blau: #2563eb; --blau-hell: #dbeafe; --gruen: #15803d; --gruen-hell: #dcfce7; --gelb: #a16207; --gelb-hell: #fef9c3;
+  --rot: #b91c1c; --rot-hell: #fee2e2; --zelle0: #f3f4f6;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111318; --flaeche: #1b1e25; --text: #e5e7eb; --grau: #9ca3af; --linie: #2d323c;
+    --blau: #60a5fa; --blau-hell: #1e3a5f; --gruen: #4ade80; --gruen-hell: #14301f; --gelb: #facc15; --gelb-hell: #3a3313;
+    --rot: #f87171; --rot-hell: #3b1717; --zelle0: #232731;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 14px 24px; background: var(--flaeche); border-bottom: 1px solid var(--linie); position: sticky; top: 0; z-index: 2; }
+header h1 { font-size: 18px; margin: 0; }
+header .version { color: var(--grau); font-size: 13px; }
+.abstand { flex: 1; }
+main { max-width: 1100px; margin: 0 auto; padding: 20px 24px 60px; }
+.karte { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 12px; padding: 18px 20px; margin-bottom: 18px; }
+.karte h2 { font-size: 16px; margin: 0 0 12px; }
+.sicher { color: var(--gruen); font-size: 13px; margin: 0 0 16px; }
+.ordner { display: grid; grid-template-columns: 110px 1fr auto auto; gap: 8px 10px; align-items: center; }
+.ordner label { font-weight: 600; }
+input[type=text] { width: 100%; padding: 8px 10px; border: 1px solid var(--linie); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }
+button { font: inherit; font-size: 14px; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--linie); background: var(--flaeche); color: var(--text); cursor: pointer; white-space: nowrap; }
+button:hover:not(:disabled) { border-color: var(--blau); }
+button:disabled { opacity: .5; cursor: default; }
+button.haupt { background: var(--blau); border-color: var(--blau); color: #fff; font-weight: 600; }
+@media (prefers-color-scheme: dark) { button.haupt { color: #0b1220; } }
+button.gross { padding: 11px 20px; font-size: 15px; }
+button.leise { border-color: transparent; background: transparent; color: var(--blau); padding: 4px 8px; }
+.zeile { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.klein { font-size: 13px; }
+.grau { color: var(--grau); }
+.schalter { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.schalter input { width: 18px; height: 18px; }
+code { background: var(--zelle0); padding: 1px 6px; border-radius: 5px; font-size: 13px; word-break: break-all; }
+.fortschritt { height: 8px; background: var(--zelle0); border-radius: 99px; overflow: hidden; margin: 10px 0 4px; }
+.fortschritt i { display: block; height: 100%; width: 0; background: var(--blau); transition: width .3s; }
+.fortschritt.unbestimmt i { width: 30%; animation: hin 1.2s infinite ease-in-out; }
+@keyframes hin { 0% { margin-left: -30%; } 100% { margin-left: 100%; } }
+.kacheln { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.kz { background: var(--bg); border-radius: 10px; padding: 10px 12px; }
+.kz b { display: block; font-size: 22px; }
+.kz span { color: var(--grau); font-size: 12px; }
+.kz.neu b { color: var(--blau); }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--linie); vertical-align: middle; }
+th { font-size: 12px; color: var(--grau); font-weight: 600; }
+td.zahl, th.zahl { text-align: right; font-variant-numeric: tabular-nums; }
+tr.jahr { cursor: pointer; }
+tr.jahr:hover td { background: var(--bg); }
+.monate { display: grid; grid-template-columns: repeat(12, minmax(26px, 1fr)); gap: 3px; }
+.monate span { text-align: center; font-size: 11px; border-radius: 4px; padding: 3px 0; background: var(--zelle0); color: var(--grau); }
+.monate span.hat { background: var(--blau-hell); color: var(--text); font-weight: 600; }
+.monatskopf span { background: transparent !important; font-weight: 600; }
+.hinweis { padding: 9px 12px; border-radius: 8px; margin: 8px 0; font-size: 14px; }
+.hinweis.gelb { background: var(--gelb-hell); color: var(--gelb); }
+.hinweis.rot { background: var(--rot-hell); color: var(--rot); }
+.hinweis.gruen { background: var(--gruen-hell); color: var(--gruen); }
+.dateiliste td { font-size: 13px; }
+.dateiliste .pfad { word-break: break-all; }
+.marke { font-size: 11px; padding: 2px 7px; border-radius: 99px; background: var(--blau-hell); }
+.marke.vorhanden { background: var(--zelle0); color: var(--grau); }
+.versteckt { display: none !important; }
+#meldung { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--flaeche); padding: 10px 16px; border-radius: 10px; font-size: 14px; max-width: 90vw; z-index: 5; }
+#meldung.fehler { background: var(--rot); color: #fff; }
+dialog { border: 1px solid var(--linie); border-radius: 14px; background: var(--flaeche); color: var(--text); max-width: 520px; padding: 22px; }
+dialog::backdrop { background: rgba(0,0,0,.35); }
+@media (max-width: 720px) {
+  main { padding: 14px 16px 50px; }
+  .ordner { grid-template-columns: 1fr auto; }
+  .ordner label { grid-column: 1 / -1; }
+  .ordner .nurbreit { display: none; }
+  .monate { grid-template-columns: repeat(6, 1fr); }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Exif auslesen</h1><span class="version">v__VERSION__</span>
+  <span class="abstand"></span>
+  <span id="status" class="klein grau"></span>
+  <button id="beenden">Beenden</button>
+</header>
+<main>
+  <p class="sicher">🔒 Die Originale werden nur gelesen – nie verschoben, umbenannt oder verändert. Es entstehen Kopien, jede wird per SHA-256 geprüft. Kopiert wird erst nach deiner Bestätigung.</p>
+  <div id="warnungen"></div>
+
+  <section class="karte">
+    <h2>1 · Ordner festlegen</h2>
+    <div class="ordner">
+      <label for="quelle">Quellordner</label>
+      <input type="text" id="quelle" placeholder="Ordner mit deinen Fotos (Unterordner werden mit durchsucht)" spellcheck="false" autocomplete="off">
+      <button data-waehlen="quelle">Wählen …</button>
+      <button class="leise nurbreit" data-oeffnen="quelle" title="Im Dateimanager öffnen">Öffnen</button>
+      <label for="ziel">Zielordner</label>
+      <input type="text" id="ziel" placeholder="Hier entstehen die Jahresordner mit den Kopien" spellcheck="false" autocomplete="off">
+      <button data-waehlen="ziel">Wählen …</button>
+      <button class="leise nurbreit" data-oeffnen="ziel" title="Im Dateimanager öffnen">Öffnen</button>
+    </div>
+    <label class="schalter"><input type="checkbox" id="monatsordner"> Innerhalb des Jahres zusätzlich Monatsordner anlegen</label>
+    <p class="klein grau" id="ablage"></p>
+  </section>
+
+  <section class="karte">
+    <h2>2 · Vorschau</h2>
+    <div class="zeile">
+      <button id="vorschau" class="haupt gross">Fotos auslesen und Vorschau zeigen</button>
+      <span class="klein grau">Liest das Aufnahmedatum aller Fotos und Videos. Es wird noch nichts kopiert.</span>
+    </div>
+    <div id="lauf" class="versteckt">
+      <div class="fortschritt" id="balken"><i></i></div>
+      <div class="klein grau" id="laufText"></div>
+    </div>
+    <div id="ergebnisVorschau" class="versteckt" style="margin-top:16px">
+      <div class="kacheln" id="kacheln"></div>
+      <div id="vHinweise"></div>
+      <div style="overflow-x:auto"><table>
+        <thead><tr><th>Jahr</th><th class="zahl">Dateien</th><th class="zahl">davon neu</th>
+          <th><div class="monate monatskopf"><span>Jan</span><span>Feb</span><span>Mär</span><span>Apr</span><span>Mai</span><span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Okt</span><span>Nov</span><span>Dez</span></div></th></tr></thead>
+        <tbody id="jahre"></tbody>
+      </table></div>
+      <p class="klein grau">Auf ein Jahr klicken, um die einzelnen Dateien zu sehen.</p>
+    </div>
+  </section>
+
+  <section class="karte versteckt" id="kopierKarte">
+    <h2>3 · Kopieren</h2>
+    <div class="zeile">
+      <button id="kopieren" class="haupt gross">Kopieren</button>
+      <span class="klein grau" id="kopierText"></span>
+    </div>
+    <div id="ergebnis"></div>
+  </section>
+</main>
+
+<dialog id="dlgListe">
+  <div class="zeile"><h2 id="listeTitel" style="margin:0;font-size:16px"></h2><span class="abstand"></span>
+    <button class="leise" id="listeOrdner">Ordner öffnen</button><button id="listeZu">Schließen</button></div>
+  <div style="max-height:65vh;overflow:auto;margin-top:12px">
+    <table class="dateiliste"><thead><tr><th>Datei im Quellordner</th><th>Monat</th><th>Datum aus</th><th>Ablage</th><th></th></tr></thead><tbody id="listeZeilen"></tbody></table>
+  </div>
+  <p class="klein grau" id="listeMehr"></p>
+</dialog>
+<div id="meldung" class="versteckt"></div>
+
+<script>
+const TOKEN = "__TOKEN__";
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const zahl = (n) => Number(n || 0).toLocaleString("de-DE");
+const S = { status: null, abfrage: null, vorschau: null };
+
+async function api(pfad, daten) {
+  const r = await fetch("/api/" + pfad, {
+    method: daten === undefined ? "GET" : "POST",
+    headers: { "X-Token": TOKEN, "Content-Type": "application/json" },
+    body: daten === undefined ? undefined : JSON.stringify(daten),
+  });
+  const j = await r.json().catch(() => ({ fehler: "Keine Antwort vom Programm" }));
+  if (!r.ok) throw new Error(j.fehler || "Fehler");
+  return j;
+}
+let meldungZeit;
+function meldung(t, fehler) {
+  const m = $("#meldung"); m.textContent = t; m.className = fehler ? "fehler" : "";
+  clearTimeout(meldungZeit); meldungZeit = setTimeout(() => m.classList.add("versteckt"), fehler ? 7000 : 3500);
+}
+
+function zeigeEinstellungen(e) {
+  if (document.activeElement !== $("#quelle")) $("#quelle").value = e.quellordner || "";
+  if (document.activeElement !== $("#ziel")) $("#ziel").value = e.zielordner || "";
+  $("#monatsordner").checked = !!e.monatsordner;
+  const sep = S.status && S.status.system === "Windows" ? "\\" : "/";
+  $("#ablage").innerHTML = e.zielordner
+    ? `Ablage: <code>${esc(e.zielordner)}${sep}2019${e.monatsordner ? sep + "07_Juli" : ""}${sep}Dateiname</code> · Fotos ohne Datum: <code>Ohne_Datum</code> · Bericht: <code>_Berichte</code>`
+    : "";
+}
+
+async function ladeStatus() {
+  const s = (S.status = await api("status"));
+  $$("[data-oeffnen]").forEach((b) => (b.title = "Im " + s.dateimanager + " öffnen"));
+  zeigeEinstellungen(s.einstellungen);
+  $("#warnungen").innerHTML = s.exiftool ? "" : `<div class="hinweis rot">ExifTool fehlt – bitte die Installation erneut ausführen.</div>`;
+  zeigeAuftrag(s.auftrag);
+  if (s.vorschau && (!S.vorschau || S.vorschau.id !== s.vorschau.id)) zeigeVorschau(s.vorschau);
+  if (!s.vorschau && !s.auftrag.laeuft) { S.vorschau = null; $("#ergebnisVorschau").classList.add("versteckt"); $("#kopierKarte").classList.toggle("versteckt", !s.ergebnis); }
+  if (s.ergebnis && !s.auftrag.laeuft) zeigeErgebnis(s.ergebnis);
+  return s;
+}
+
+function zeigeAuftrag(a) {
+  const laeuft = a.laeuft;
+  $("#lauf").classList.toggle("versteckt", !laeuft || a.art !== "vorschau");
+  $("#vorschau").disabled = laeuft; $("#kopieren").disabled = laeuft || !S.vorschau || !S.vorschau.neu;
+  $$("[data-waehlen]").forEach((b) => (b.disabled = laeuft)); $("#monatsordner").disabled = laeuft;
+  $("#status").textContent = laeuft ? (a.art === "kopieren" ? "Kopiert …" : "Liest …") : "Bereit";
+  const ziel = a.art === "kopieren" ? $("#ergebnis") : null;
+  if (laeuft) {
+    const prozent = a.n ? Math.round((a.i / a.n) * 100) : 0;
+    const text = a.n ? `${esc(a.text)} · ${zahl(a.i)} von ${zahl(a.n)} (${prozent} %)` : esc(a.text);
+    if (a.art === "vorschau") {
+      $("#balken").classList.toggle("unbestimmt", !a.n); $("#balken i").style.width = prozent + "%"; $("#laufText").innerHTML = text;
+    } else if (ziel) {
+      ziel.innerHTML = `<div class="fortschritt"><i style="width:${prozent}%"></i></div><div class="klein grau">Kopiere ${text}</div>`;
+    }
+    if (!S.abfrage) S.abfrage = setInterval(async () => {
+      try { const s = await ladeStatus(); if (!s.auftrag.laeuft) { clearInterval(S.abfrage); S.abfrage = null; if (s.auftrag.fehler) meldung(s.auftrag.fehler, true); } }
+      catch (e) { clearInterval(S.abfrage); S.abfrage = null; }
+    }, 600);
+  }
+}
+
+function zeigeVorschau(v) {
+  S.vorschau = v;
+  $("#ergebnisVorschau").classList.remove("versteckt");
+  $("#kacheln").innerHTML = [
+    [zahl(v.medien), "Fotos und Videos"], [zahl(v.neu), "neu zu kopieren", "neu"], [zahl(v.vorhanden), "schon im Ziel (identisch)"],
+    [v.groesse_neu, "Speicherbedarf"], [v.groesse_frei || "–", "frei auf dem Ziel"], [v.jahre.filter((j) => j.jahr !== "Ohne_Datum").length, "Jahre"],
+  ].map(([w, t, k]) => `<div class="kz ${k || ""}"><b>${esc(w)}</b><span>${esc(t)}</span></div>`).join("");
+  const h = [];
+  if (!v.medien) h.push(`<div class="hinweis gelb">Im Quellordner wurden keine Fotos oder Videos gefunden.</div>`);
+  if (v.zu_wenig_platz) h.push(`<div class="hinweis rot">Achtung: Auf dem Ziel ist nicht genug Platz (${esc(v.groesse_frei)} frei, ${esc(v.groesse_neu)} nötig).</div>`);
+  if (v.aus_namen) h.push(`<div class="hinweis gelb">${zahl(v.aus_namen)} Datei(en) haben kein Aufnahmedatum in der Datei – Jahr und Monat stammen aus dem Dateinamen (z. B. WhatsApp).</div>`);
+  if (v.ohne_datum) h.push(`<div class="hinweis gelb">${zahl(v.ohne_datum)} Datei(en) ganz ohne Datum kommen in den Ordner „Ohne_Datum“.</div>`);
+  if (v.begleit || v.sonstige) h.push(`<div class="klein grau">${v.begleit ? zahl(v.begleit) + " Begleitdatei(en) (.xmp, .aae) kommen mit ihrem Foto mit. " : ""}${v.sonstige ? zahl(v.sonstige) + " sonstige Datei(en) (z. B. .txt) werden nicht kopiert, stehen aber im Bericht." : ""}</div>`);
+  $("#vHinweise").innerHTML = h.join("");
+  $("#jahre").innerHTML = v.jahre.map((j) => `<tr class="jahr" data-jahr="${esc(j.jahr)}">
+      <td><b>${j.jahr === "Ohne_Datum" ? "Ohne Datum" : esc(j.jahr)}</b></td><td class="zahl">${zahl(j.anzahl)}</td>
+      <td class="zahl">${j.neu ? zahl(j.neu) : '<span class="grau">–</span>'}</td>
+      <td>${j.jahr === "Ohne_Datum" ? '<span class="klein grau">kein Aufnahmedatum gefunden</span>'
+        : `<div class="monate">${j.monate.map((n) => `<span class="${n ? "hat" : ""}">${n ? zahl(n) : "·"}</span>`).join("")}</div>`}</td></tr>`).join("");
+  $$("tr.jahr").forEach((t) => t.addEventListener("click", () => zeigeListe(t.dataset.jahr)));
+  $("#kopierKarte").classList.remove("versteckt");
+  $("#ergebnis").innerHTML = "";
+  $("#kopieren").textContent = v.neu ? `${zahl(v.neu)} Dateien kopieren` : "Nichts Neues zu kopieren";
+  $("#kopieren").disabled = !v.neu;
+  $("#kopierText").textContent = v.neu ? `nach ${v.ziel} · ${v.groesse_neu}` : "Alles ist schon einsortiert.";
+}
+
+async function zeigeListe(jahr) {
+  let d;
+  try { d = await api("liste?jahr=" + encodeURIComponent(jahr)); } catch (e) { return meldung(e.message, true); }
+  $("#listeTitel").textContent = (jahr === "Ohne_Datum" ? "Ohne Datum" : jahr) + ` · ${zahl(d.dateien.length + d.mehr)} Dateien`;
+  $("#listeZeilen").innerHTML = d.dateien.map((f) => `<tr><td class="pfad">${esc(f.datei)}${f.kamera ? `<div class="grau">${esc(f.kamera)}</div>` : ""}</td>
+    <td>${esc(f.monat)}</td><td class="grau">${esc(f.datum_aus === "Dateiname" ? "Dateiname" : f.datum_aus === "kein Datum" ? "–" : f.datum.slice(0, 16) || f.datum_aus)}</td>
+    <td class="pfad grau">${esc(f.ziel)}</td><td><span class="marke ${f.status === "neu" ? "" : "vorhanden"}">${esc(f.status)}</span></td></tr>`).join("");
+  $("#listeMehr").textContent = d.mehr ? `… und ${zahl(d.mehr)} weitere (alle stehen nach dem Kopieren im Bericht).` : "";
+  $("#listeOrdner").onclick = () => api("oeffnen", { was: "jahr", jahr }).catch((e) => meldung(e.message, true));
+  $("#dlgListe").showModal();
+}
+$("#listeZu").addEventListener("click", () => $("#dlgListe").close());
+
+function zeigeErgebnis(r) {
+  const fehler = r.fehler || [];
+  $("#ergebnis").innerHTML = (fehler.length
+    ? `<div class="hinweis rot">${zahl(r.kopiert)} Dateien kopiert, ${zahl(fehler.length)} Fehler – Details im Bericht.</div>`
+    : `<div class="hinweis gruen">Fertig: ${zahl(r.kopiert)} Dateien kopiert und per SHA-256 geprüft. Die Originale sind unverändert.</div>`) +
+    `<div class="zeile"><button data-oeffnen="ziel">Zielordner öffnen</button><button data-oeffnen="bericht">Bericht öffnen (CSV)</button>
+     <span class="klein grau">Kommen neue Fotos dazu, einfach wieder „Fotos auslesen“ – nur Neues wird kopiert.</span></div>`;
+  $("#kopieren").disabled = true; $("#kopieren").textContent = "Kopiert";
+  $("#kopierText").textContent = "";
+  $$("#ergebnis [data-oeffnen]").forEach(verbindeOeffnen);
+}
+
+// ---- Bedienung
+async function speichern(daten) {
+  try { const r = await api("einstellungen", daten); zeigeEinstellungen(r.einstellungen); await ladeStatus(); return true; }
+  catch (e) {
+    if (e.message.startsWith("ANLEGEN:")) {
+      if (confirm(`Den Ordner „${e.message.slice(8)}“ gibt es noch nicht. Anlegen?`)) return speichern({ ...daten, anlegen: true });
+    } else meldung(e.message, true);
+    await ladeStatus(); return false;
+  }
+}
+$("#quelle").addEventListener("change", () => speichern({ quellordner: $("#quelle").value }));
+$("#ziel").addEventListener("change", () => speichern({ zielordner: $("#ziel").value }));
+$("#monatsordner").addEventListener("change", () => speichern({ monatsordner: $("#monatsordner").checked }));
+$$("[data-waehlen]").forEach((b) => b.addEventListener("click", async () => {
+  b.disabled = true;
+  try { const r = await api("waehlen", { art: b.dataset.waehlen }); if (!r.abgebrochen) { zeigeEinstellungen(r.einstellungen); await ladeStatus(); } }
+  catch (e) { meldung(e.message, true); }
+  b.disabled = false;
+}));
+function verbindeOeffnen(b) { b.addEventListener("click", () => api("oeffnen", { was: b.dataset.oeffnen }).catch((e) => meldung(e.message, true))); }
+$$("[data-oeffnen]").forEach(verbindeOeffnen);
+$("#vorschau").addEventListener("click", async () => {
+  try { await api("vorschau", {}); S.vorschau = null; $("#ergebnisVorschau").classList.add("versteckt"); $("#kopierKarte").classList.add("versteckt"); await ladeStatus(); }
+  catch (e) { meldung(e.message, true); }
+});
+$("#kopieren").addEventListener("click", async () => {
+  const v = S.vorschau; if (!v) return;
+  if (!confirm(`${zahl(v.neu)} Dateien (${v.groesse_neu}) als Kopie nach\n${v.ziel}\nlegen?\n\nDie Originale bleiben unverändert.`)) return;
+  try { await api("kopieren", { id: v.id }); await ladeStatus(); } catch (e) { meldung(e.message, true); }
+});
+$("#beenden").addEventListener("click", async () => {
+  const s = S.status || {};
+  if (s.auftrag && s.auftrag.laeuft && s.auftrag.art === "kopieren") return meldung("Bitte warten, bis das Kopieren fertig ist.", true);
+  if (!confirm("Exif auslesen beenden?")) return;
+  try { await api("beenden", {}); } catch { /* egal */ }
+  document.body.innerHTML = "<main><h2>Exif auslesen wurde beendet.</h2><p>Diesen Browser-Tab kannst du jetzt schließen.</p></main>";
+});
+ladeStatus().catch((e) => meldung(e.message, true));
+</script>
+</body>
+</html>

@@ -30,18 +30,24 @@ Python und ExifTool werden **nur in diesem Ordner** eingerichtet; Administratorr
 **Windows 10/11:** ZIP mit Rechtsklick → „Alle extrahieren …“ entpacken, dann **`Installieren (Windows).bat`**
 doppelklicken. Bei „Der Computer wurde durch Windows geschützt“: „Weitere Informationen“ → „Trotzdem ausführen“.
 
-## Benutzen
+## Benutzen (Oberfläche im Browser)
 
-1. Starten mit **`Exif auslesen.command`** (Mac) bzw. **`Exif auslesen (Windows).bat`**.
-2. Beim ersten Start legst du einmal fest:
-   - den **Quellordner** mit deinen Fotos (Unterordner werden mit durchsucht),
-   - den **Zielordner** für die Jahresordner.
+1. Starten mit **`Exif auslesen.command`** (Mac) bzw. **`Exif auslesen (Windows).bat`**. Es öffnet sich ein
+   Terminalfenster (bitte offen lassen) und danach die Oberfläche im Browser.
+2. **Ordner festlegen:** Mit **„Wählen …“** den **Quellordner** mit deinen Fotos (Unterordner werden mit durchsucht)
+   und den **Zielordner** für die Jahresordner wählen. Du kannst den Pfad auch eintippen oder einfügen. Gibt es den
+   Zielordner noch nicht, fragt das Programm, ob es ihn anlegen soll. Beide Ordner werden gespeichert
+   (`Einstellungen.json` im Programmordner) und gelten beim nächsten Start wieder.
+   Mit dem Häkchen **„Monatsordner“** entstehen zusätzlich `2019/07_Juli/…`.
+3. **„Fotos auslesen und Vorschau zeigen“**: Das Programm liest alle Aufnahmedaten (mit Fortschrittsbalken) und
+   zeigt je Jahr die Zahl der Dateien, davon neu, und eine Monatsübersicht. Ein Klick auf ein Jahr listet die
+   einzelnen Dateien mit Datum und Ablageort. Hinweise warnen bei fehlendem Datum oder zu wenig Platz.
+   **Es wird noch nichts kopiert.**
+4. **„… Dateien kopieren“** und bestätigen. Danach: **„Zielordner öffnen“** oder **„Bericht öffnen (CSV)“**.
+5. Zum Schluss oben rechts **„Beenden“**.
 
-   Beide werden gespeichert (`Einstellungen.json` im Programmordner) und gelten beim nächsten Start wieder.
-3. **„1 Fotos auslesen und einsortieren“** wählen. Die Vorschau zeigt je Jahr die Anzahl der Dateien und deren
-   Verteilung auf die Monate. Mit **j** wird kopiert.
-
-Weitere Menüpunkte: Quell- oder Zielordner ändern, **Monatsordner ein/aus**, Zielordner öffnen.
+**Ohne Browser:** `Exif auslesen Terminal.command` bzw. `Exif auslesen Terminal (Windows).bat` startet dasselbe
+als Textmenü im Terminal.
 
 ## Woher kommt das Datum?
 
