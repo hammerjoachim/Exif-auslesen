@@ -36,6 +36,16 @@ button:disabled { opacity: .5; cursor: default; }
 button.haupt { background: var(--blau); border-color: var(--blau); color: #fff; font-weight: 600; }
 @media (prefers-color-scheme: dark) { button.haupt { color: #0b1220; } }
 button.gross { padding: 11px 20px; font-size: 15px; }
+button.gefahr { background: var(--rot); border-color: var(--rot); color: #fff; font-weight: 600; }
+@media (prefers-color-scheme: dark) { button.gefahr { color: #1b0b0b; } }
+.modus { display: grid; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--linie); }
+.modus label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.modus input { margin-top: 3px; width: 17px; height: 17px; }
+.modus label.an-verschieben { color: var(--rot); }
+.banner { padding: 10px 14px; border-radius: 10px; margin: 0 0 16px; font-size: 14px; font-weight: 600; background: var(--rot-hell); color: var(--rot); }
+dialog input[type=text] { margin-top: 6px; font-weight: 700; letter-spacing: .5px; }
+.warnliste { margin: 8px 0 12px 18px; padding: 0; font-size: 14px; }
+.warnliste li { margin: 3px 0; }
 button.leise { border-color: transparent; background: transparent; color: var(--blau); padding: 4px 8px; }
 .zeile { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .klein { font-size: 13px; }
@@ -92,7 +102,8 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   <button id="beenden">Beenden</button>
 </header>
 <main>
-  <p class="sicher">🔒 Die Originale werden nur gelesen – nie verschoben, umbenannt oder verändert. Es entstehen Kopien, jede wird per SHA-256 geprüft. Kopiert wird erst nach deiner Bestätigung.</p>
+  <p class="sicher" id="sicherKopie">🔒 Modus Kopieren: Die Originale werden nur gelesen – nie verschoben, umbenannt oder verändert. Es entstehen Kopien, jede wird per SHA-256 geprüft. Kopiert wird erst nach deiner Bestätigung.</p>
+  <p class="banner versteckt" id="sicherVerschieben">⚠️ Modus VERSCHIEBEN ist eingeschaltet: Die Originale werden aus dem Quellordner in die Jahresordner verlegt. Vor dem Start wird noch einmal nachgefragt.</p>
   <div id="warnungen"></div>
 
   <section class="karte">
@@ -109,6 +120,10 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
     </div>
     <label class="schalter"><input type="checkbox" id="monatsordner"> Innerhalb des Jahres zusätzlich Monatsordner anlegen</label>
     <p class="klein grau" id="ablage"></p>
+    <div class="modus">
+      <label><input type="radio" name="modus" value="kopieren"> <span><b>Kopieren</b> – die Originale bleiben unverändert im Quellordner (empfohlen). Braucht so viel freien Platz wie die Fotos groß sind.</span></label>
+      <label id="lblVerschieben"><input type="radio" name="modus" value="verschieben"> <span><b>Verschieben</b> – die Originale werden in die Jahresordner verlegt. Spart bei großen Datenmengen den doppelten Speicherplatz. Nur mit Sicherheitsabfrage.</span></label>
+    </div>
   </section>
 
   <section class="karte">
@@ -151,6 +166,27 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   </div>
   <p class="klein grau" id="listeMehr"></p>
 </dialog>
+<dialog id="dlgModus">
+  <h2 style="margin:0 0 8px;font-size:17px;color:var(--rot)">Originale verschieben einschalten?</h2>
+  <p style="margin:0 0 6px">Beim Verschieben werden deine Originale aus dem Quellordner in die Jahresordner verlegt. Danach liegen sie <b>nicht mehr</b> im Quellordner.</p>
+  <ul class="warnliste">
+    <li><b>Gleiche Festplatte:</b> Die Datei wird nur umgehängt – ihr Inhalt bleibt Byte für Byte gleich, es wird kein zusätzlicher Platz gebraucht.</li>
+    <li><b>Andere Festplatte:</b> Erst wird kopiert und per SHA-256 geprüft. Nur wenn alles übereinstimmt, wird das Original entfernt.</li>
+    <li>Nichts wird überschrieben. Liegt eine identische Datei schon im Ziel, bleibt das Original liegen.</li>
+    <li>Jede Bewegung steht mit altem und neuem Ort im Bericht (<code>_Berichte</code>).</li>
+    <li><b>Empfehlung:</b> Vorher eine Sicherung deiner Fotos haben.</li>
+  </ul>
+  <label for="modusWort">Zum Einschalten <b id="modusWortSoll"></b> eintippen:</label>
+  <input type="text" id="modusWort" autocomplete="off" spellcheck="false">
+  <div class="zeile" style="margin-top:14px;justify-content:flex-end"><button id="modusAbbruch">Abbrechen – beim Kopieren bleiben</button><button id="modusAn" class="gefahr" disabled>Verschieben einschalten</button></div>
+</dialog>
+<dialog id="dlgVerschieben">
+  <h2 style="margin:0 0 8px;font-size:17px;color:var(--rot)">Originale jetzt verschieben?</h2>
+  <p id="verschiebenText" style="margin:0 0 10px"></p>
+  <label for="verschiebenWort">Zum Starten <b id="verschiebenWortSoll"></b> eintippen:</label>
+  <input type="text" id="verschiebenWort" autocomplete="off" spellcheck="false">
+  <div class="zeile" style="margin-top:14px;justify-content:flex-end"><button id="verschiebenAbbruch">Abbrechen</button><button id="verschiebenStart" class="gefahr" disabled>Verschieben starten</button></div>
+</dialog>
 <div id="meldung" class="versteckt"></div>
 
 <script>
@@ -181,6 +217,11 @@ function zeigeEinstellungen(e) {
   if (document.activeElement !== $("#quelle")) $("#quelle").value = e.quellordner || "";
   if (document.activeElement !== $("#ziel")) $("#ziel").value = e.zielordner || "";
   $("#monatsordner").checked = !!e.monatsordner;
+  const versch = e.modus === "verschieben";
+  $$('input[name="modus"]').forEach((r) => (r.checked = r.value === (versch ? "verschieben" : "kopieren")));
+  $("#lblVerschieben").classList.toggle("an-verschieben", versch);
+  $("#sicherKopie").classList.toggle("versteckt", versch);
+  $("#sicherVerschieben").classList.toggle("versteckt", !versch);
   const sep = S.status && S.status.system === "Windows" ? "\\" : "/";
   $("#ablage").innerHTML = e.zielordner
     ? `Ablage: <code>${esc(e.zielordner)}${sep}2019${e.monatsordner ? sep + "07_Juli" : ""}${sep}Dateiname</code> · Fotos ohne Datum: <code>Ohne_Datum</code> · Bericht: <code>_Berichte</code>`
@@ -204,7 +245,9 @@ function zeigeAuftrag(a) {
   $("#lauf").classList.toggle("versteckt", !laeuft || a.art !== "vorschau");
   $("#vorschau").disabled = laeuft; $("#kopieren").disabled = laeuft || !S.vorschau || !S.vorschau.neu;
   $$("[data-waehlen]").forEach((b) => (b.disabled = laeuft)); $("#monatsordner").disabled = laeuft;
-  $("#status").textContent = laeuft ? (a.art === "kopieren" ? "Kopiert …" : "Liest …") : "Bereit";
+  $$('input[name="modus"]').forEach((r) => (r.disabled = laeuft));
+  const verschiebeModus = S.status && S.status.einstellungen.modus === "verschieben";
+  $("#status").textContent = laeuft ? (a.art === "kopieren" ? (verschiebeModus ? "Verschiebt …" : "Kopiert …") : "Liest …") : "Bereit";
   const ziel = a.art === "kopieren" ? $("#ergebnis") : null;
   if (laeuft) {
     const prozent = a.n ? Math.round((a.i / a.n) * 100) : 0;
@@ -212,7 +255,7 @@ function zeigeAuftrag(a) {
     if (a.art === "vorschau") {
       $("#balken").classList.toggle("unbestimmt", !a.n); $("#balken i").style.width = prozent + "%"; $("#laufText").innerHTML = text;
     } else if (ziel) {
-      ziel.innerHTML = `<div class="fortschritt"><i style="width:${prozent}%"></i></div><div class="klein grau">Kopiere ${text}</div>`;
+      ziel.innerHTML = `<div class="fortschritt"><i style="width:${prozent}%"></i></div><div class="klein grau">${verschiebeModus ? "Verschiebe" : "Kopiere"} ${text}</div>`;
     }
     if (!S.abfrage) S.abfrage = setInterval(async () => {
       try { const s = await ladeStatus(); if (!s.auftrag.laeuft) { clearInterval(S.abfrage); S.abfrage = null; if (s.auftrag.fehler) meldung(s.auftrag.fehler, true); } }
@@ -224,13 +267,16 @@ function zeigeAuftrag(a) {
 function zeigeVorschau(v) {
   S.vorschau = v;
   $("#ergebnisVorschau").classList.remove("versteckt");
+  const vs = v.modus === "verschieben";
   $("#kacheln").innerHTML = [
-    [zahl(v.medien), "Fotos und Videos"], [zahl(v.neu), "neu zu kopieren", "neu"], [zahl(v.vorhanden), "schon im Ziel (identisch)"],
-    [v.groesse_neu, "Speicherbedarf"], [v.groesse_frei || "–", "frei auf dem Ziel"], [v.jahre.filter((j) => j.jahr !== "Ohne_Datum").length, "Jahre"],
+    [zahl(v.medien), "Fotos und Videos"], [zahl(v.neu), vs ? "zu verschieben" : "neu zu kopieren", "neu"], [zahl(v.vorhanden), "schon im Ziel (identisch)"],
+    [vs && v.gleiche_platte ? "keiner" : v.groesse_platz, vs && v.gleiche_platte ? "zusätzlicher Platz (gleiche Festplatte)" : "Speicherbedarf"], [v.groesse_frei || "–", "frei auf dem Ziel"], [v.jahre.filter((j) => j.jahr !== "Ohne_Datum").length, "Jahre"],
   ].map(([w, t, k]) => `<div class="kz ${k || ""}"><b>${esc(w)}</b><span>${esc(t)}</span></div>`).join("");
   const h = [];
   if (!v.medien) h.push(`<div class="hinweis gelb">Im Quellordner wurden keine Fotos oder Videos gefunden.</div>`);
-  if (v.zu_wenig_platz) h.push(`<div class="hinweis rot">Achtung: Auf dem Ziel ist nicht genug Platz (${esc(v.groesse_frei)} frei, ${esc(v.groesse_neu)} nötig).</div>`);
+  if (v.zu_wenig_platz) h.push(`<div class="hinweis rot">Achtung: Auf dem Ziel ist nicht genug Platz (${esc(v.groesse_frei)} frei, ${esc(v.groesse_platz)} nötig).${vs ? "" : " Tipp: Mit „Verschieben“ wird auf derselben Festplatte kein zusätzlicher Platz gebraucht."}</div>`);
+  if (vs) h.push(`<div class="hinweis rot">Modus VERSCHIEBEN: Die Originale werden aus dem Quellordner verlegt. ${v.gleiche_platte ? "Quelle und Ziel liegen auf derselben Festplatte – die Dateien werden nur umgehängt."
+    : "Quelle und Ziel liegen auf verschiedenen Festplatten – jede Datei wird erst kopiert und geprüft, dann das Original entfernt."}${v.vorhanden ? ` ${zahl(v.vorhanden)} Original(e) mit identischer Datei im Ziel bleiben liegen.` : ""}</div>`);
   if (v.aus_namen) h.push(`<div class="hinweis gelb">${zahl(v.aus_namen)} Datei(en) haben kein Aufnahmedatum in der Datei – Jahr und Monat stammen aus dem Dateinamen (z. B. WhatsApp).</div>`);
   if (v.ohne_datum) h.push(`<div class="hinweis gelb">${zahl(v.ohne_datum)} Datei(en) ganz ohne Datum kommen in den Ordner „Ohne_Datum“.</div>`);
   if (v.begleit || v.sonstige) h.push(`<div class="klein grau">${v.begleit ? zahl(v.begleit) + " Begleitdatei(en) (.xmp, .aae) kommen mit ihrem Foto mit. " : ""}${v.sonstige ? zahl(v.sonstige) + " sonstige Datei(en) (z. B. .txt) werden nicht kopiert, stehen aber im Bericht." : ""}</div>`);
@@ -243,8 +289,10 @@ function zeigeVorschau(v) {
   $$("tr.jahr").forEach((t) => t.addEventListener("click", () => zeigeListe(t.dataset.jahr)));
   $("#kopierKarte").classList.remove("versteckt");
   $("#ergebnis").innerHTML = "";
-  $("#kopieren").textContent = v.neu ? `${zahl(v.neu)} Dateien kopieren` : "Nichts Neues zu kopieren";
+  $("#kopieren").textContent = v.neu ? `${zahl(v.neu)} Dateien ${vs ? "verschieben" : "kopieren"}` : (vs ? "Nichts zu verschieben" : "Nichts Neues zu kopieren");
+  $("#kopieren").className = (vs ? "gefahr" : "haupt") + " gross";
   $("#kopieren").disabled = !v.neu;
+  $("#kopierKarte h2").textContent = vs ? "3 · Verschieben" : "3 · Kopieren";
   $("#kopierText").textContent = v.neu ? `nach ${v.ziel} · ${v.groesse_neu}` : "Alles ist schon einsortiert.";
 }
 
@@ -263,12 +311,14 @@ $("#listeZu").addEventListener("click", () => $("#dlgListe").close());
 
 function zeigeErgebnis(r) {
   const fehler = r.fehler || [];
+  const vs = r.modus === "verschieben";
   $("#ergebnis").innerHTML = (fehler.length
-    ? `<div class="hinweis rot">${zahl(r.kopiert)} Dateien kopiert, ${zahl(fehler.length)} Fehler – Details im Bericht.</div>`
+    ? `<div class="hinweis rot">${zahl(r.erledigt ?? r.kopiert)} Dateien ${vs ? "verschoben" : "kopiert"}, ${zahl(fehler.length)} Fehler – Details im Bericht.${vs ? " Bei Fehlern bleibt das Original im Quellordner." : ""}</div>`
+    : vs ? `<div class="hinweis gruen">Fertig: ${zahl(r.erledigt)} Dateien in die Jahresordner verschoben. Alter und neuer Ort jeder Datei stehen im Bericht.${r.belassen ? ` ${zahl(r.belassen)} Original(e) mit identischer Datei im Ziel liegen noch im Quellordner.` : ""}</div>`
     : `<div class="hinweis gruen">Fertig: ${zahl(r.kopiert)} Dateien kopiert und per SHA-256 geprüft. Die Originale sind unverändert.</div>`) +
     `<div class="zeile"><button data-oeffnen="ziel">Zielordner öffnen</button><button data-oeffnen="bericht">Bericht öffnen (CSV)</button>
      <span class="klein grau">Kommen neue Fotos dazu, einfach wieder „Fotos auslesen“ – nur Neues wird kopiert.</span></div>`;
-  $("#kopieren").disabled = true; $("#kopieren").textContent = "Kopiert";
+  $("#kopieren").disabled = true; $("#kopieren").textContent = vs ? "Verschoben" : "Kopiert";
   $("#kopierText").textContent = "";
   $$("#ergebnis [data-oeffnen]").forEach(verbindeOeffnen);
 }
@@ -286,6 +336,27 @@ async function speichern(daten) {
 $("#quelle").addEventListener("change", () => speichern({ quellordner: $("#quelle").value }));
 $("#ziel").addEventListener("change", () => speichern({ zielordner: $("#ziel").value }));
 $("#monatsordner").addEventListener("change", () => speichern({ monatsordner: $("#monatsordner").checked }));
+// Modus: Verschieben nur nach Sicherheitsabfrage mit eingetipptem Wort
+const WORT = () => (S.status && S.status.bestaetigung) || "VERSCHIEBEN";
+$$('input[name="modus"]').forEach((r) => r.addEventListener("change", () => {
+  if (r.value === "kopieren") return speichern({ modus: "kopieren" });
+  r.checked = false; $('input[name="modus"][value="kopieren"]').checked = true;
+  $("#modusWortSoll").textContent = WORT(); $("#modusWort").value = ""; $("#modusAn").disabled = true;
+  $("#dlgModus").showModal(); $("#modusWort").focus();
+}));
+$("#modusWort").addEventListener("input", () => ($("#modusAn").disabled = $("#modusWort").value.trim() !== WORT()));
+$("#modusAbbruch").addEventListener("click", () => $("#dlgModus").close());
+$("#modusAn").addEventListener("click", async () => {
+  const ok = await speichern({ modus: "verschieben", bestaetigung: $("#modusWort").value.trim() });
+  $("#dlgModus").close();
+  if (ok) meldung("Modus Verschieben eingeschaltet. Vor dem Start wird noch einmal nachgefragt.");
+});
+$("#verschiebenWort").addEventListener("input", () => ($("#verschiebenStart").disabled = $("#verschiebenWort").value.trim() !== WORT()));
+$("#verschiebenAbbruch").addEventListener("click", () => $("#dlgVerschieben").close());
+$("#verschiebenStart").addEventListener("click", async () => {
+  const v = S.vorschau; $("#dlgVerschieben").close();
+  try { await api("kopieren", { id: v.id, bestaetigung: $("#verschiebenWort").value.trim() }); await ladeStatus(); } catch (e) { meldung(e.message, true); }
+});
 $$("[data-waehlen]").forEach((b) => b.addEventListener("click", async () => {
   b.disabled = true;
   try { const r = await api("waehlen", { art: b.dataset.waehlen }); if (!r.abgebrochen) { zeigeEinstellungen(r.einstellungen); await ladeStatus(); } }
@@ -300,12 +371,18 @@ $("#vorschau").addEventListener("click", async () => {
 });
 $("#kopieren").addEventListener("click", async () => {
   const v = S.vorschau; if (!v) return;
+  if (v.modus === "verschieben") {
+    $("#verschiebenText").innerHTML = `${zahl(v.neu)} Originale (${esc(v.groesse_neu)}) werden aus<br><code>${esc(v.quelle)}</code><br>in die Jahresordner unter<br><code>${esc(v.ziel)}</code><br>verschoben. Danach liegen sie nicht mehr im Quellordner.`;
+    $("#verschiebenWortSoll").textContent = WORT(); $("#verschiebenWort").value = ""; $("#verschiebenStart").disabled = true;
+    $("#dlgVerschieben").showModal(); $("#verschiebenWort").focus();
+    return;
+  }
   if (!confirm(`${zahl(v.neu)} Dateien (${v.groesse_neu}) als Kopie nach\n${v.ziel}\nlegen?\n\nDie Originale bleiben unverändert.`)) return;
   try { await api("kopieren", { id: v.id }); await ladeStatus(); } catch (e) { meldung(e.message, true); }
 });
 $("#beenden").addEventListener("click", async () => {
   const s = S.status || {};
-  if (s.auftrag && s.auftrag.laeuft && s.auftrag.art === "kopieren") return meldung("Bitte warten, bis das Kopieren fertig ist.", true);
+  if (s.auftrag && s.auftrag.laeuft && s.auftrag.art === "kopieren") return meldung("Bitte warten, bis das Kopieren bzw. Verschieben fertig ist.", true);
   if (!confirm("Exif auslesen beenden?")) return;
   try { await api("beenden", {}); } catch { /* egal */ }
   document.body.innerHTML = "<main><h2>Exif auslesen wurde beendet.</h2><p>Diesen Browser-Tab kannst du jetzt schließen.</p></main>";

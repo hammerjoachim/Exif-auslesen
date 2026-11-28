@@ -16,11 +16,31 @@ Auf Wunsch zusätzlich mit **Monatsordnern**: `2019/07_Juli/…`
 
 ## Sicherheit
 
-- Die **Originale werden nur gelesen**. Sie werden nie verschoben, umbenannt, verändert oder gelöscht.
+Standard ist **Kopieren**:
+
+- Die **Originale werden nur gelesen**. Sie werden nie verschoben, umbenannt, verändert oder gelöscht (außer du schaltest ausdrücklich „Verschieben“ ein, siehe unten).
 - Im Zielordner entstehen **Kopien**. Jede Kopie wird per **SHA-256** mit dem Original verglichen.
 - Vorhandene Dateien werden **nie überschrieben**. Gibt es einen Namen schon mit anderem Inhalt, bekommt die
   Kopie `_2` angehängt.
 - Kopiert wird erst, nachdem du die **Vorschau** gesehen und **bestätigt** hast.
+
+## Verschieben statt Kopieren (große Datenmengen)
+
+Beim Kopieren braucht das Ziel so viel freien Platz wie die Fotos groß sind. Bei großen Datenmengen kannst du deshalb
+auf **Verschieben** umstellen: Die Originale werden dann aus dem Quellordner in die Jahresordner verlegt.
+
+- **Einschalten** nur mit Sicherheitsabfrage: in der Oberfläche **„Verschieben“** wählen und das Wort **VERSCHIEBEN**
+  eintippen (im Textmenü Punkt **6**). Zurück auf Kopieren geht jederzeit ohne Rückfrage.
+- **Vor jedem Lauf** wird noch einmal nachgefragt, wieder mit dem Wort **VERSCHIEBEN**. Ein roter Hinweis zeigt, dass
+  der Modus eingeschaltet ist.
+- **Gleiche Festplatte:** Die Datei wird nur umgehängt. Ihr Inhalt bleibt Byte für Byte gleich, und es wird **kein
+  zusätzlicher Platz** gebraucht.
+- **Andere Festplatte:** Erst wird kopiert und per SHA-256 geprüft. **Nur wenn alles übereinstimmt**, wird das Original
+  entfernt. Bei einem Fehler bleibt das Original liegen.
+- Nichts wird überschrieben. Liegt eine identische Datei schon im Ziel, bleibt das Original im Quellordner liegen.
+- Der **Bericht** in `_Berichte` enthält zu jeder Datei den **vorherigen Ort** und den neuen Ort.
+- Leere Unterordner im Quellordner bleiben stehen.
+- **Empfehlung:** Vorher eine Sicherung der Fotos haben.
 
 ## Installation (einmalig)
 

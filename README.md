@@ -3,8 +3,9 @@
 Liest aus vielen Fotos und Videos das **Aufnahmejahr und den Aufnahmemonat** und legt **Kopien** nach Jahr geordnet
 ab (auf Wunsch mit Monatsordnern). Der Quellordner wird einmal festgelegt und gemerkt.
 
-**Die Originale werden niemals verändert.** Das Programm liest nur. Erst nach deiner Bestätigung legt es Kopien an
-und prüft jede per SHA-256.
+Standard ist **Kopieren**: Die Originale bleiben unverändert, erst nach deiner Bestätigung entstehen Kopien, jede
+wird per SHA-256 geprüft. Für große Datenmengen gibt es **Verschieben** (spart den doppelten Speicherplatz), nur nach
+ausdrücklicher Sicherheitsabfrage.
 
 Läuft auf **macOS** und **Windows 10/11**. Python und ExifTool werden nur im Programmordner eingerichtet.
 
@@ -14,7 +15,8 @@ Jede ZIP-Datei ist eine **vollständige, eigenständige Installation**.
 
 | Version | Inhalt | Download | Versionszweig |
 |---|---|---|---|
-| **1.1.0** (aktuell) | **Weboberfläche im Browser**: Ordner wählen, Vorschau mit Jahres- und Monatsübersicht, Dateiliste je Jahr, Kopieren mit Fortschritt, Bericht öffnen; Textmenü weiterhin über „Exif auslesen Terminal“ | [Exif-auslesen-1.1.0.zip](downloads/Exif-auslesen-1.1.0.zip?raw=true) | [version-1.1.0](../../tree/version-1.1.0) |
+| **1.2.0** (aktuell) | **Verschieben statt Kopieren** für große Datenmengen (spart den doppelten Speicherplatz): nur nach Sicherheitsabfrage mit dem Wort VERSCHIEBEN, vor jedem Lauf erneut; gleiche Festplatte = nur umhängen, andere Festplatte = kopieren, prüfen, dann Original entfernen; alter und neuer Ort im Bericht | [Exif-auslesen-1.2.0.zip](downloads/Exif-auslesen-1.2.0.zip?raw=true) | [version-1.2.0](../../tree/version-1.2.0) |
+| **1.1.0** | **Weboberfläche im Browser**: Ordner wählen, Vorschau mit Jahres- und Monatsübersicht, Dateiliste je Jahr, Kopieren mit Fortschritt, Bericht öffnen; Textmenü weiterhin über „Exif auslesen Terminal“ | [Exif-auslesen-1.1.0.zip](downloads/Exif-auslesen-1.1.0.zip?raw=true) | [version-1.1.0](../../tree/version-1.1.0) |
 | **1.0.0** | Erste Version: Ablage nach Jahr (optional Monat), Datum aus EXIF bzw. Dateiname, Vorschau vor dem Kopieren, SHA-256-Prüfung, CSV-Bericht, Mac und Windows | [Exif-auslesen-1.0.0.zip](downloads/Exif-auslesen-1.0.0.zip?raw=true) | [version-1.0.0](../../tree/version-1.0.0) |
 
 Passt zum **Foto-Archiv** (ab 2.2): Liegt der Zielordner im Archiv, erscheint er dort automatisch unter „📷 Fotos“

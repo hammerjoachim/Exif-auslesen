@@ -71,7 +71,7 @@ AUFTRAG = Auftrag()
 
 
 def _einst_schluessel(e):
-    return (e.get("quellordner"), e.get("zielordner"), bool(e.get("monatsordner")))
+    return (e.get("quellordner"), e.get("zielordner"), bool(e.get("monatsordner")), e.get("modus", "kopieren"))
 
 
 def vorschau_json(pl: dict) -> dict:
@@ -90,9 +90,10 @@ def vorschau_json(pl: dict) -> dict:
             "begleit": pl["begleit"], "sonstige": len(pl["sonstige"]), "neu": pl["neu"], "vorhanden": pl["vorhanden"],
             "bytes_neu": pl["bytes_neu"], "groesse_neu": P.groesse(pl["bytes_neu"]), "frei": pl["frei"],
             "groesse_frei": P.groesse(pl["frei"]) if pl["frei"] is not None else "",
-            "zu_wenig_platz": pl["frei"] is not None and pl["frei"] < pl["bytes_neu"] * 1.05,
+            "zu_wenig_platz": pl["frei"] is not None and pl["frei"] < pl["platz"] * 1.05,
             "aus_namen": pl["aus_namen"], "ohne_datum": pl["je_jahr"].get(P.OHNE_DATUM, 0),
-            "monatsordner": pl["monatsordner"], "jahre": jahre}
+            "monatsordner": pl["monatsordner"], "jahre": jahre, "modus": pl["modus"],
+            "gleiche_platte": pl["gleiche_platte"], "platz": pl["platz"], "groesse_platz": P.groesse(pl["platz"])}
 
 
 def liste(jahr: str, grenze: int = 3000) -> dict:
@@ -147,6 +148,13 @@ def einstellungen_setzen(body: dict) -> dict:
         e["zielordner"] = z
     if "monatsordner" in body:
         e["monatsordner"] = bool(body["monatsordner"])
+    if "modus" in body:
+        if body["modus"] == "verschieben":
+            if body.get("bestaetigung") != P.BESTAETIGUNG:
+                raise P.Fehler(f"Zum Einschalten des Verschiebens bitte das Wort {P.BESTAETIGUNG} eingeben.")
+            e["modus"] = "verschieben"
+        else:
+            e["modus"] = "kopieren"
     P.speichere_einstellungen(e)
     return e
 
@@ -158,6 +166,7 @@ def api(methode: str, pfad: str, q: dict, body: dict):
         pl = AUFTRAG.plan
         gueltig = pl is not None and AUFTRAG.plan_einst == _einst_schluessel(e)
         return {"version": __version__, "einstellungen": e, "exiftool": bool(P.finde_exiftool()),
+                "bestaetigung": P.BESTAETIGUNG,
                 "system": "macOS" if P.MAC else "Windows" if P.WINDOWS else "Linux",
                 "dateimanager": "Finder" if P.MAC else "Explorer" if P.WINDOWS else "Dateimanager",
                 "auftrag": AUFTRAG.status(), "vorschau": vorschau_json(pl) if gueltig else None,
@@ -188,9 +197,12 @@ def api(methode: str, pfad: str, q: dict, body: dict):
             raise P.Fehler("Die Vorschau ist nicht mehr aktuell – bitte neu erstellen.")
         if not pl["neu"]:
             raise P.Fehler("Es gibt nichts Neues zu kopieren.")
+        bestaetigung = str(body.get("bestaetigung") or "")
+        if pl["modus"] == "verschieben" and bestaetigung != P.BESTAETIGUNG:
+            raise P.Fehler(f"Zum Verschieben bitte das Wort {P.BESTAETIGUNG} eingeben.")
 
         def lauf():
-            AUFTRAG.ergebnis = P.ausfuehren(pl, AUFTRAG.melde)
+            AUFTRAG.ergebnis = P.ausfuehren(pl, AUFTRAG.melde, bestaetigung)
             AUFTRAG.plan = None           # nach dem Kopieren ist die Vorschau verbraucht
         AUFTRAG.starten("kopieren", lauf)
         return {"ok": True}

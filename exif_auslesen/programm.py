@@ -1,10 +1,16 @@
 """Exif auslesen: Fotos und Videos nach Aufnahmejahr (und auf Wunsch Monat) in Ordner einsortieren.
 
 Sicherheitsprinzip:
-- Die Originale im Quellordner werden NUR GELESEN: nie verschoben, umbenannt, veraendert oder geloescht.
-- Im Zielordner entstehen KOPIEN. Jede Kopie wird per SHA-256 mit dem Original verglichen.
-- Vorhandene Dateien im Zielordner werden nie ueberschrieben.
-- Kopiert wird erst nach deiner ausdruecklichen Bestaetigung.
+- Standard ist KOPIEREN: Die Originale im Quellordner werden nur gelesen und nie veraendert. Jede Kopie wird per
+  SHA-256 mit dem Original verglichen.
+- VERSCHIEBEN (spart bei grossen Datenmengen den doppelten Speicherplatz) muss ausdruecklich eingeschaltet und mit
+  dem Wort VERSCHIEBEN bestaetigt werden, vor jedem Lauf erneut. Dabei gilt:
+    * gleiche Festplatte: die Datei wird nur umgehaengt (Inhalt bleibt Byte fuer Byte gleich, kein Kopiervorgang);
+    * andere Festplatte: erst kopieren, per SHA-256 pruefen, NUR bei Uebereinstimmung das Original entfernen;
+    * jede Bewegung steht mit altem und neuem Pfad im Bericht (_Berichte), so ist alles nachvollziehbar.
+- Vorhandene Dateien im Zielordner werden nie ueberschrieben. Liegt eine identische Datei schon im Ziel, bleibt das
+  Original beim Verschieben unangetastet.
+- Erst nach deiner ausdruecklichen Bestaetigung wird kopiert bzw. verschoben.
 """
 from __future__ import annotations
 
@@ -45,7 +51,14 @@ DATUM_IM_NAMEN = re.compile(r"(?<!\d)((?:19|20)\d\d)[-_.]?(0[1-9]|1[0-2])[-_.]?(
 DATUM_TAGS = ["SubSecDateTimeOriginal", "DateTimeOriginal", "CreationDate", "CreateDate", "MediaCreateDate",
               "TrackCreateDate", "DateTimeCreated", "DigitalCreationDateTime", "GPSDateTime"]
 
-STANDARD = {"quellordner": "", "zielordner": "", "monatsordner": False}
+STANDARD = {"quellordner": "", "zielordner": "", "monatsordner": False, "modus": "kopieren"}
+BESTAETIGUNG = "VERSCHIEBEN"      # muss zum Verschieben eingetippt werden
+WARNUNG_VERSCHIEBEN = (
+    "VERSCHIEBEN heisst: Die Originale werden aus dem Quellordner in die Jahresordner verlegt.\n"
+    "Danach liegen sie NICHT mehr im Quellordner. Das spart den doppelten Speicherplatz.\n"
+    "Sicherheit: Auf derselben Festplatte wird die Datei nur umgehaengt (Inhalt unveraendert). Auf eine andere\n"
+    "Festplatte wird erst kopiert und per SHA-256 geprueft; nur bei Uebereinstimmung wird das Original entfernt.\n"
+    "Jede Bewegung steht im Bericht. Empfehlung: Vorher eine Sicherung der Fotos haben.")
 
 
 # ------------------------------------------------------------------ Anzeige
@@ -277,6 +290,44 @@ def freier_name(ordner: Path, name: str, quelle: Path, belegt: set) -> tuple[Pat
         i += 1
 
 
+def gleiche_platte(a: Path, b: Path) -> bool:
+    """Liegen beide Pfade auf demselben Laufwerk? (b darf noch nicht existieren: naechster vorhandener Elternordner)"""
+    while not b.exists() and b.parent != b:
+        b = b.parent
+    try:
+        return os.stat(a).st_dev == os.stat(b).st_dev
+    except OSError:
+        return False
+
+
+def verschieben(src: Path, dst: Path) -> str:
+    """Original an den Zielort verlegen. Gleiche Festplatte: umhaengen (Inhalt bleibt unveraendert).
+    Andere Festplatte: kopieren, per SHA-256 pruefen und NUR dann das Original entfernen."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists():                                  # nie ueberschreiben (macOS wuerde bei rename ersetzen)
+        return "Fehler: Ziel existiert bereits – Original nicht angetastet"
+    groesse_vorher = src.stat().st_size
+    if gleiche_platte(src, dst.parent):
+        try:
+            os.rename(src, dst)
+            if dst.exists() and dst.stat().st_size == groesse_vorher:
+                return "verschoben"
+            return "Fehler: verschobene Datei nicht pruefbar – bitte im Ziel nachsehen"
+        except OSError:
+            if dst.exists() or not src.exists():
+                return "Fehler: verschobene Datei nicht pruefbar – bitte im Ziel nachsehen"
+            # z. B. anderes Volume im selben Container: wie bei anderer Festplatte weiter
+    s = kopieren(src, dst)
+    if s != "kopiert":
+        return s + " – Original nicht angetastet"
+    src.unlink()                                       # erst NACH erfolgreicher SHA-256-Pruefung
+    return "verschoben (kopiert, geprueft, Original entfernt)"
+
+
+def ok_status(s: str) -> bool:
+    return s == "kopiert" or s.startswith("verschoben")
+
+
 def kopieren(src: Path, dst: Path) -> str:
     dst.parent.mkdir(parents=True, exist_ok=True)
     if MAC:
@@ -364,6 +415,10 @@ def planen(e: dict, melde=None) -> dict:
         if x[3]["jahr"] and art_von(x[0]) != "begleit":
             je_monat[x[3]["jahr"]][x[3]["monat"]] += 1
     bytes_neu = sum(x[0].stat().st_size for x in neu)
+    modus = "verschieben" if e.get("modus") == "verschieben" else "kopieren"
+    gleich_pl = gleiche_platte(quelle, ziel)
+    # Verschieben auf derselben Festplatte braucht keinen zusaetzlichen Platz
+    platz = 0 if modus == "verschieben" and gleich_pl else bytes_neu
     try:
         frei = shutil.disk_usage(ziel if ziel.exists() else ziel.parent).free
     except OSError:
@@ -373,23 +428,29 @@ def planen(e: dict, melde=None) -> dict:
             "bytes_neu": bytes_neu, "frei": frei, "je_jahr": dict(je_jahr),
             "je_monat": {j: dict(m) for j, m in je_monat.items()},
             "aus_namen": sum(1 for x in plan if x[3]["quelle_datum"] == "Dateiname"),
-            "monatsordner": e["monatsordner"]}
+            "monatsordner": e["monatsordner"], "modus": modus, "gleiche_platte": gleich_pl, "platz": platz}
 
 
-def ausfuehren(pl: dict, melde=None) -> dict:
-    """Kopiert alle neuen Dateien des Plans (nach Bestaetigung). Originale werden nur gelesen."""
+def ausfuehren(pl: dict, melde=None, bestaetigung: str = "") -> dict:
+    """Kopiert (Standard) bzw. verschiebt alle neuen Dateien des Plans – nur nach Bestaetigung.
+    Verschieben nur, wenn zusaetzlich das Wort VERSCHIEBEN uebergeben wird."""
     melde = melde or (lambda t, i, n: None)
+    verschiebe = pl.get("modus") == "verschieben"
+    if verschiebe and bestaetigung != BESTAETIGUNG:
+        raise Fehler(f"Zum Verschieben bitte das Wort {BESTAETIGUNG} eingeben.")
     neu = [x for x in pl["plan"] if x[2] == "neu"]
     ergebnis = {}
     for n, (src, dst, status, _) in enumerate(neu, 1):
         try:
-            ergebnis[src] = kopieren(src, dst)
+            ergebnis[src] = verschieben(src, dst) if verschiebe else kopieren(src, dst)
         except OSError as fehler:
-            ergebnis[src] = f"Fehler: {fehler}"
+            ergebnis[src] = f"Fehler: {fehler}" + (" – Original nicht angetastet" if verschiebe and src.exists() else "")
         melde(src.name, n, len(neu))
-    fehler = [str(s) for s, v in ergebnis.items() if v != "kopiert"]
-    pfad = bericht(pl["ziel"], pl["plan"], ergebnis, pl["sonstige"])
-    return {"kopiert": len(neu) - len(fehler), "fehler": fehler, "bericht": str(pfad)}
+    fehler = [str(s) for s, v in ergebnis.items() if not ok_status(v)]
+    pfad = bericht(pl["ziel"], pl["plan"], ergebnis, pl["sonstige"], verschiebe)
+    belassen = pl["vorhanden"] if verschiebe else 0
+    return {"kopiert": len(neu) - len(fehler), "erledigt": len(neu) - len(fehler), "fehler": fehler,
+            "bericht": str(pfad), "modus": pl.get("modus", "kopieren"), "belassen": belassen}
 
 
 def auslesen(e: dict) -> None:
@@ -407,41 +468,68 @@ def auslesen(e: dict) -> None:
         monate = "  ".join(f"{MONATE_KURZ[int(mo) - 1]} {n}" for mo, n in sorted(pl["je_monat"].get(jahr, {}).items())) \
             if jahr != OHNE_DATUM else "kein Aufnahmedatum gefunden"
         print(f"  {jahr:11} {pl['je_jahr'][jahr]:6} Dateien   {monate}")
-    print(f"\n  Neu zu kopieren: {pl['neu']} Dateien ({groesse(pl['bytes_neu'])})"
+    verschiebe = pl["modus"] == "verschieben"
+    wort = "verschieben" if verschiebe else "kopieren"
+    print(f"\n  Neu zu {wort}: {pl['neu']} Dateien ({groesse(pl['bytes_neu'])})"
           + (f" · schon vorhanden (identisch): {pl['vorhanden']}" if pl["vorhanden"] else ""))
     if pl["aus_namen"]:
         gelb(f"  {pl['aus_namen']} Datei(en) ohne Aufnahmedatum in der Datei: Jahr/Monat aus dem Dateinamen.")
     if pl["je_jahr"].get(OHNE_DATUM):
         gelb(f"  {pl['je_jahr'][OHNE_DATUM]} Datei(en) ganz ohne Datum kommen nach „{OHNE_DATUM}“.")
     print(f"  Ablage: {pl['ziel']}{os.sep}<Jahr>" + (f"{os.sep}<Monat>" if e["monatsordner"] else "") + f"{os.sep}<Dateiname>")
-    if pl["frei"] is not None and pl["frei"] < pl["bytes_neu"] * 1.05:
+    if pl["frei"] is not None and pl["frei"] < pl["platz"] * 1.05:
         rot(f"  Achtung: Auf dem Ziel sind nur {groesse(pl['frei'])} frei!")
-    print("  Die Originale bleiben unveraendert. Es werden nur Kopien angelegt.")
+    if verschiebe:
+        rot("  MODUS VERSCHIEBEN: Die Originale werden aus dem Quellordner in die Jahresordner verlegt.")
+        print("  " + ("Gleiche Festplatte: kein zusaetzlicher Speicherplatz noetig, die Dateien werden nur umgehaengt."
+                      if pl["gleiche_platte"] else
+                      "Andere Festplatte: erst kopieren und per SHA-256 pruefen, dann das Original entfernen."))
+        if pl["vorhanden"]:
+            print(f"  {pl['vorhanden']} Original(e) mit identischer Datei im Ziel bleiben im Quellordner liegen.")
+    else:
+        print("  Die Originale bleiben unveraendert. Es werden nur Kopien angelegt.")
     if not pl["neu"]:
         gruen("\nAlles ist schon einsortiert – nichts zu tun.")
-        bericht(pl["ziel"], pl["plan"], {}, pl["sonstige"])
+        bericht(pl["ziel"], pl["plan"], {}, pl["sonstige"], verschiebe)
         return
-    if not frage("\nJetzt kopieren?"):
+    bestaetigung = ""
+    if verschiebe:
+        try:
+            bestaetigung = input(f"\nZum Verschieben das Wort {BESTAETIGUNG} eintippen (sonst wird nichts gemacht): ").strip()
+        except EOFError:
+            bestaetigung = ""
+        if bestaetigung != BESTAETIGUNG:
+            print("Nichts verschoben.")
+            return
+    elif not frage("\nJetzt kopieren?"):
         print("Nichts kopiert.")
         return
-    erg = ausfuehren(pl, lambda t, i, n: balken(i, n, t))
+    erg = ausfuehren(pl, lambda t, i, n: balken(i, n, t), bestaetigung)
     if erg["fehler"]:
-        rot(f"\n{erg['kopiert']} kopiert, {len(erg['fehler'])} Fehler – Details im Bericht.")
+        rot(f"\n{erg['erledigt']} {'verschoben' if verschiebe else 'kopiert'}, {len(erg['fehler'])} Fehler – Details im Bericht."
+            + (" Bei Fehlern bleibt das Original im Quellordner." if verschiebe else ""))
+    elif verschiebe:
+        gruen(f"\nFertig: {erg['erledigt']} Dateien in die Jahresordner verschoben. Alte und neue Pfade stehen im Bericht.")
     else:
         gruen(f"\nFertig: {erg['kopiert']} Dateien kopiert und per SHA-256 geprueft. Originale unveraendert.")
     print(f"Bericht: {erg['bericht']}")
 
 
-def bericht(ziel: Path, plan, ergebnis: dict, sonstige: list[Path]) -> Path:
-    """CSV-Liste (Numbers/Excel) aller Dateien mit Jahr, Monat, Datumsquelle und Ziel."""
+def bericht(ziel: Path, plan, ergebnis: dict, sonstige: list[Path], verschiebe: bool = False) -> Path:
+    """CSV-Liste (Numbers/Excel) aller Dateien mit Jahr, Monat, Datumsquelle und Ziel.
+    Beim Verschieben steht hier der fruehere Ort jedes Originals (Spalte "Datei")."""
     d = ziel / BERICHTE
     d.mkdir(parents=True, exist_ok=True)
     p = d / f"Exif_Bericht_{datetime.now():%Y-%m-%d_%H%M%S}.csv"
     with open(p, "w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f, delimiter=";")
-        w.writerow(["Datei", "Art", "Jahr", "Monat", "Aufnahmedatum", "Datum aus", "Kamera", "Ziel", "Status"])
+        w.writerow(["Datei (vorheriger Ort)" if verschiebe else "Datei", "Art", "Jahr", "Monat", "Aufnahmedatum",
+                    "Datum aus", "Kamera", "Ziel", "Status"])
         for src, dst, status, i in plan:
-            st = ergebnis.get(src, "schon vorhanden (identisch)" if status != "neu" else "nicht kopiert")
+            if verschiebe:
+                st = ergebnis.get(src, "Original belassen – identische Datei schon im Ziel" if status != "neu" else "nicht verschoben")
+            else:
+                st = ergebnis.get(src, "schon vorhanden (identisch)" if status != "neu" else "nicht kopiert")
             w.writerow([str(src), art_von(src), i["jahr"] or "", MONATE[int(i["monat"]) - 1] if i["monat"] else "",
                         i["datum"], i["quelle_datum"], i["kamera"], str(dst), st])
         for s in sonstige:
@@ -496,12 +584,17 @@ def menue() -> None:
         print(f"Quellordner : {e['quellordner'] or '– nicht festgelegt –'}")
         print(f"Zielordner  : {e['zielordner'] or '– nicht festgelegt –'}")
         print(f"Ablage      : <Jahr>{'/<Monat>' if e['monatsordner'] else ''}   (Monatsordner: {'ein' if e['monatsordner'] else 'aus'})")
+        if e.get("modus") == "verschieben":
+            rot("Modus       : VERSCHIEBEN – die Originale werden in die Jahresordner verlegt")
+        else:
+            print("Modus       : Kopieren – die Originale bleiben unveraendert")
         print("-" * 60)
         print("  1  Fotos auslesen und einsortieren (mit Vorschau)")
         print("  2  Quellordner aendern")
         print("  3  Zielordner aendern")
         print("  4  Monatsordner ein-/ausschalten")
         print("  5  Zielordner im " + ("Finder" if MAC else "Explorer" if WINDOWS else "Dateimanager") + " oeffnen")
+        print("  6  Modus wechseln: " + ("zurueck zu Kopieren" if e.get("modus") == "verschieben" else "Verschieben (spart Speicherplatz)"))
         print("  0  Beenden")
         try:
             w = input("Auswahl: ").strip()
@@ -523,8 +616,28 @@ def menue() -> None:
                 subprocess.run(["open", z])
             elif WINDOWS:
                 os.startfile(z)  # type: ignore[attr-defined]
+        elif w == "6":
+            modus_wechseln(e)
         elif w in ("0", "q"):
             return
+
+
+def modus_wechseln(e: dict) -> None:
+    if e.get("modus") == "verschieben":
+        e["modus"] = "kopieren"
+        speichere_einstellungen(e)
+        return gruen("Modus: Kopieren – die Originale bleiben unveraendert.")
+    print()
+    rot(WARNUNG_VERSCHIEBEN)
+    try:
+        a = input(f"\nZum Einschalten das Wort {BESTAETIGUNG} eintippen: ").strip()
+    except EOFError:
+        a = ""
+    if a != BESTAETIGUNG:
+        return print("Nicht eingeschaltet – es bleibt beim Kopieren.")
+    e["modus"] = "verschieben"
+    speichere_einstellungen(e)
+    rot("Modus: VERSCHIEBEN. Vor jedem Lauf wird noch einmal nachgefragt.")
 
 
 def main() -> int:
