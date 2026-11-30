@@ -48,7 +48,7 @@ auf **Verschieben** umstellen: Die Originale werden dann aus dem Quellordner in 
 Python und ExifTool werden **nur in diesem Ordner** eingerichtet; Administratorrechte sind nicht nötig.
 
 **Windows 10/11:** ZIP mit Rechtsklick → „Alle extrahieren …“ entpacken, dann **`Installieren (Windows).bat`**
-doppelklicken. Bei „Der Computer wurde durch Windows geschützt“: „Weitere Informationen“ → „Trotzdem ausführen“.
+doppelklicken. Das geht auch auf einer externen Festplatte (auch exFAT); der Laufwerksbuchstabe ist egal. Bei „Der Computer wurde durch Windows geschützt“: „Weitere Informationen“ → „Trotzdem ausführen“.
 
 ## Benutzen (Oberfläche im Browser)
 

@@ -15,7 +15,8 @@ Jede ZIP-Datei ist eine **vollständige, eigenständige Installation**.
 
 | Version | Inhalt | Download | Versionszweig |
 |---|---|---|---|
-| **1.2.0** (aktuell) | **Verschieben statt Kopieren** für große Datenmengen (spart den doppelten Speicherplatz): nur nach Sicherheitsabfrage mit dem Wort VERSCHIEBEN, vor jedem Lauf erneut; gleiche Festplatte = nur umhängen, andere Festplatte = kopieren, prüfen, dann Original entfernen; alter und neuer Ort im Bericht | [Exif-auslesen-1.2.0.zip](downloads/Exif-auslesen-1.2.0.zip?raw=true) | [version-1.2.0](../../tree/version-1.2.0) |
+| **1.2.1** (aktuell) | Windows: Installation auch auf externen Festplatten mit exFAT (Fehler „Failed to create Python minor version link directory“ behoben), Laufwerksbuchstabe egal | [Exif-auslesen-1.2.1.zip](downloads/Exif-auslesen-1.2.1.zip?raw=true) | [version-1.2.1](../../tree/version-1.2.1) |
+| **1.2.0** | **Verschieben statt Kopieren** für große Datenmengen (spart den doppelten Speicherplatz): nur nach Sicherheitsabfrage mit dem Wort VERSCHIEBEN, vor jedem Lauf erneut; gleiche Festplatte = nur umhängen, andere Festplatte = kopieren, prüfen, dann Original entfernen; alter und neuer Ort im Bericht | [Exif-auslesen-1.2.0.zip](downloads/Exif-auslesen-1.2.0.zip?raw=true) | [version-1.2.0](../../tree/version-1.2.0) |
 | **1.1.0** | **Weboberfläche im Browser**: Ordner wählen, Vorschau mit Jahres- und Monatsübersicht, Dateiliste je Jahr, Kopieren mit Fortschritt, Bericht öffnen; Textmenü weiterhin über „Exif auslesen Terminal“ | [Exif-auslesen-1.1.0.zip](downloads/Exif-auslesen-1.1.0.zip?raw=true) | [version-1.1.0](../../tree/version-1.1.0) |
 | **1.0.0** | Erste Version: Ablage nach Jahr (optional Monat), Datum aus EXIF bzw. Dateiname, Vorschau vor dem Kopieren, SHA-256-Prüfung, CSV-Bericht, Mac und Windows | [Exif-auslesen-1.0.0.zip](downloads/Exif-auslesen-1.0.0.zip?raw=true) | [version-1.0.0](../../tree/version-1.0.0) |
 

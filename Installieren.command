@@ -42,6 +42,7 @@ fi
 PY="$DIR/.venv/bin/python"
 if [ -n "$UV" ]; then
   export UV_PYTHON_INSTALL_DIR="$TOOLS/python"
+  export UV_PYTHON_INSTALL_BIN=0   # keine Python-Verknuepfungen ausserhalb des Programmordners
   echo "-> Installiere Python 3.12 (eigenstaendig in $TOOLS/python) ..."
   "$UV" python install 3.12 || { rot "Python-Installation fehlgeschlagen."; ende 1; }
   [ -x "$PY" ] || "$UV" venv --python 3.12 "$DIR/.venv" || { rot "Python-Umgebung konnte nicht erstellt werden."; ende 1; }

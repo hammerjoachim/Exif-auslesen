@@ -7,11 +7,20 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 
 $Dir    = Split-Path -Parent $PSScriptRoot
 $Tools  = Join-Path $Dir "tools"
-$Venv   = Join-Path $Dir ".venv"
-$Py     = Join-Path $Venv "Scripts\python.exe"
 $Vendor = Join-Path $Dir "vendor\exiftool"
 $Version = ([regex]::Match((Get-Content (Join-Path $Dir "exif_auslesen\__init__.py") -Raw), '__version__ = "([^"]+)"')).Groups[1].Value
 
+# Python liegt direkt im Programmordner (tools\python\cpython-3.12...); keine virtuelle Umgebung. So funktioniert das
+# Programm auch auf exFAT-Platten und unabhaengig vom Laufwerksbuchstaben.
+function Finde-Python {
+  $basis = Join-Path $Tools "python"
+  if (-not (Test-Path $basis)) { return $null }
+  $d = Get-ChildItem -LiteralPath $basis -Directory -Filter "cpython-3.12*" -ErrorAction SilentlyContinue |
+       Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and (Test-Path (Join-Path $_.FullName "python.exe")) } |
+       Sort-Object Name -Descending | Select-Object -First 1
+  if ($d) { return (Join-Path $d.FullName "python.exe") }
+  return $null
+}
 function Gruen($t) { Write-Host $t -ForegroundColor Green }
 function Gelb($t)  { Write-Host $t -ForegroundColor Yellow }
 function Rot($t)   { Write-Host $t -ForegroundColor Red }
@@ -45,13 +54,19 @@ if (-not $uv) {
 
 # ------------------------------------------------------------------ Python
 $env:UV_PYTHON_INSTALL_DIR = Join-Path $Tools "python"
+$env:UV_PYTHON_INSTALL_BIN = "0"        # keine Python-Verknuepfungen im Benutzerprofil
+$env:UV_PYTHON_INSTALL_REGISTRY = "0"   # keine Eintraege in der Windows-Registry
 Write-Host "-> Installiere Python 3.12 (eigenstaendig im Programmordner) ..."
 & $uv python install 3.12
-if ($LASTEXITCODE -ne 0) { Rot "Python-Installation fehlgeschlagen."; Ende 1 }
-if (-not (Test-Path $Py)) {
-  & $uv venv --python 3.12 $Venv
-  if ($LASTEXITCODE -ne 0) { Rot "Python-Umgebung konnte nicht erstellt werden."; Ende 1 }
+$rc = $LASTEXITCODE
+$Py = Finde-Python
+if (-not $Py) { Rot "Python-Installation fehlgeschlagen."; Ende 1 }
+if ($rc -ne 0) {
+  # Haeufig auf externen Platten mit exFAT: Python ist fertig eingerichtet, nur die zusaetzliche
+  # Verzeichnis-Verknuepfung (Junction) kann dort nicht angelegt werden. Sie wird nicht gebraucht.
+  Gelb "Hinweis: Eine Verzeichnis-Verknuepfung liess sich auf diesem Laufwerk nicht anlegen (z. B. exFAT). Das ist unkritisch."
 }
+Gruen "Python: $Py"
 
 # ------------------------------------------------------------------ ExifTool
 if (-not (Test-Path (Join-Path $Vendor "exiftool.exe"))) {
