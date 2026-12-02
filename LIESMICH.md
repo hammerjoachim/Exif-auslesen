@@ -81,6 +81,11 @@ Das Änderungsdatum der Datei wird bewusst **nicht** verwendet, weil es sich bei
 **Begleitdateien** (`.xmp`, `.aae`) kommen in denselben Ordner wie ihr Foto. Andere Dateien (z. B. `.txt`) werden
 nicht kopiert, stehen aber im Bericht.
 
+## Geschützte Fotos
+
+Versehentlich geschützte Fotos („Geschützt“ im Finder oder in der Kamera geschützt) werden wie alle anderen behandelt.
+Die Kopien tragen keinen Schutz. Beim **Verschieben** wird der Schutz aufgehoben, damit das Foto verlegt werden kann.
+
 ## Zusammen mit dem Foto-Archiv
 
 Wähle als **Zielordner einen Ordner im Archiv des Foto-Archivs**, z. B. `/Volumes/G-DRIVE/Reisen/Fotos`. Das Foto-Archiv

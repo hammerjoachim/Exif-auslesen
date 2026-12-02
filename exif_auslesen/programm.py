@@ -307,6 +307,7 @@ def verschieben(src: Path, dst: Path) -> str:
     if dst.exists():                                  # nie ueberschreiben (macOS wuerde bei rename ersetzen)
         return "Fehler: Ziel existiert bereits – Original nicht angetastet"
     groesse_vorher = src.stat().st_size
+    _entsperren(src)                                  # versehentlich "Geschuetzt": wie jedes andere Foto behandeln
     if gleiche_platte(src, dst.parent):
         try:
             os.rename(src, dst)
@@ -320,6 +321,7 @@ def verschieben(src: Path, dst: Path) -> str:
     s = kopieren(src, dst)
     if s != "kopiert":
         return s + " – Original nicht angetastet"
+    _entsperren(src)
     src.unlink()                                       # erst NACH erfolgreicher SHA-256-Pruefung
     return "verschoben (kopiert, geprueft, Original entfernt)"
 
@@ -370,6 +372,7 @@ def kopieren(src: Path, dst: Path) -> str:
     else:
         _kopie_ohne_sperren(src, dst)
     if sha256(src) != sha256(dst):
+        _entsperren(dst)
         dst.unlink()                                      # fehlerhafte KOPIE entfernen (nie das Original)
         return "Fehler: Pruefsumme stimmt nicht"
     return "kopiert"
