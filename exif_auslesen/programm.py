@@ -328,16 +328,47 @@ def ok_status(s: str) -> bool:
     return s == "kopiert" or s.startswith("verschoben")
 
 
+def _kopie_ohne_sperren(src: Path, dst: Path) -> None:
+    """Inhalt, Aenderungszeit und Rechte kopieren - ohne Datei-Kennzeichen. Fotos von Speicherkarten tragen oft
+    das Archiv-Kennzeichen, in der Kamera geschuetzte eine Schreibsperre; beides fuehrte zu "Operation not permitted"."""
+    import stat
+    shutil.copyfile(src, dst)
+    st = os.stat(src)
+    try:
+        os.chmod(dst, stat.S_IMODE(st.st_mode) | stat.S_IRUSR | stat.S_IWUSR)
+    except OSError:
+        pass
+    os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+
+def _entsperren(pfad: Path) -> None:
+    """Schreibsperre einer KOPIE aufheben (nie fuer Originale)."""
+    import stat
+    try:
+        st = os.lstat(pfad)
+    except OSError:
+        return
+    sperren = getattr(stat, "UF_IMMUTABLE", 0) | getattr(stat, "UF_APPEND", 0)
+    if hasattr(os, "chflags") and getattr(st, "st_flags", 0) & sperren:
+        try:
+            os.chflags(pfad, st.st_flags & ~sperren)
+        except OSError:
+            pass
+
+
 def kopieren(src: Path, dst: Path) -> str:
     dst.parent.mkdir(parents=True, exist_ok=True)
     if MAC:
         r = subprocess.run(["/bin/cp", "-c", "-p", str(src), str(dst)], capture_output=True)   # APFS-Klon, sonst Fehler
-        if r.returncode != 0:
+        if r.returncode == 0:
+            _entsperren(dst)
+        else:
             if dst.exists():
+                _entsperren(dst)
                 dst.unlink()                              # nur die eben angelegte unvollstaendige Kopie
-            shutil.copy2(src, dst)
+            _kopie_ohne_sperren(src, dst)
     else:
-        shutil.copy2(src, dst)
+        _kopie_ohne_sperren(src, dst)
     if sha256(src) != sha256(dst):
         dst.unlink()                                      # fehlerhafte KOPIE entfernen (nie das Original)
         return "Fehler: Pruefsumme stimmt nicht"
