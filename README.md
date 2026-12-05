@@ -15,7 +15,8 @@ Jede ZIP-Datei ist eine **vollständige, eigenständige Installation**.
 
 | Version | Inhalt | Download | Versionszweig |
 |---|---|---|---|
-| **1.2.3** (aktuell) | Versehentlich geschützte Fotos werden wie alle anderen behandelt, auch beim Verschieben | [Exif-auslesen-1.2.3.zip](downloads/Exif-auslesen-1.2.3.zip?raw=true) | [version-1.2.3](../../tree/version-1.2.3) |
+| **1.2.4** (aktuell) | Datum: zufällige Kennungen im Dateinamen (z. B. Messenger-UUIDs) und leere Datumsfelder (1.1.1904 / 1.1.1970) werden nicht mehr als Datum gewertet – solche Dateien kommen nach Ohne_Datum statt nach 1904 | [Exif-auslesen-1.2.4.zip](downloads/Exif-auslesen-1.2.4.zip?raw=true) | [version-1.2.4](../../tree/version-1.2.4) |
+| **1.2.3** | Versehentlich geschützte Fotos werden wie alle anderen behandelt, auch beim Verschieben | [Exif-auslesen-1.2.3.zip](downloads/Exif-auslesen-1.2.3.zip?raw=true) | [version-1.2.3](../../tree/version-1.2.3) |
 | **1.2.2** | Fehler „Operation not permitted“ beim Kopieren von Fotos mit Archiv- bzw. Sperr-Kennzeichen (z. B. von der Speicherkarte oder in der Kamera geschützt) behoben | [Exif-auslesen-1.2.2.zip](downloads/Exif-auslesen-1.2.2.zip?raw=true) | [version-1.2.2](../../tree/version-1.2.2) |
 | **1.2.1** | Windows: Installation auch auf externen Festplatten mit exFAT (Fehler „Failed to create Python minor version link directory“ behoben), Laufwerksbuchstabe egal | [Exif-auslesen-1.2.1.zip](downloads/Exif-auslesen-1.2.1.zip?raw=true) | [version-1.2.1](../../tree/version-1.2.1) |
 | **1.2.0** | **Verschieben statt Kopieren** für große Datenmengen (spart den doppelten Speicherplatz): nur nach Sicherheitsabfrage mit dem Wort VERSCHIEBEN, vor jedem Lauf erneut; gleiche Festplatte = nur umhängen, andere Festplatte = kopieren, prüfen, dann Original entfernen; alter und neuer Ort im Bericht | [Exif-auslesen-1.2.0.zip](downloads/Exif-auslesen-1.2.0.zip?raw=true) | [version-1.2.0](../../tree/version-1.2.0) |
