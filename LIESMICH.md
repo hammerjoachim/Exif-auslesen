@@ -76,6 +76,9 @@ als Textmenü im Terminal.
 2. fehlt es: aus einem Datum im **Dateinamen**, z. B. WhatsApp `IMG-20190714-WA0001.jpg`,
 3. sonst kommt die Datei nach **`Ohne_Datum`**.
 
+Zufällige Kennungen im Dateinamen (z. B. `e232c486-b869-4233-abfc-19040927a3f8.jpg` von Messengern) gelten **nicht** als Datum.
+Ebenso ein leeres Datumsfeld, das manche Geräte als 1.1.1904 bzw. 1.1.1970 speichern (bis Version 1.2.3 landeten solche Dateien im Ordner `1904`).
+
 Das Änderungsdatum der Datei wird bewusst **nicht** verwendet, weil es sich beim Kopieren ändert.
 
 **Begleitdateien** (`.xmp`, `.aae`) kommen in denselben Ordner wie ihr Foto. Andere Dateien (z. B. `.txt`) werden

@@ -47,9 +47,46 @@ OHNE_DATUM = "Ohne_Datum"
 BERICHTE = "_Berichte"
 # Datum im Dateinamen, z. B. IMG-20190714-WA0001.jpg (WhatsApp), Screenshot_2021-05-01, PXL_20230810_093000
 DATUM_IM_NAMEN = re.compile(r"(?<!\d)((?:19|20)\d\d)[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?!\d)")
+
+# Zufaellige Kennungen im Dateinamen (UUIDs von Messengern/Apps, Pruefsummen) enthalten oft Ziffernfolgen, die wie ein
+# Datum aussehen, z. B. e232c486-b869-4233-abfc-19040927a3f8.jpg -> "19040927". Sie werden vor der Suche entfernt.
+_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+_WORT = re.compile(r"[0-9A-Za-z]+")
+_HEX = re.compile(r"[0-9a-fA-F]+")
+# Null-Daten: Datumsfeld leer -> 1.1.1904 (QuickTime/Mac) bzw. 1.1.1970 (Unix)
+NULL_DATEN = {(1904, 1, 1), (1970, 1, 1)}
+
+
+def _ohne_kennungen(name: str) -> str:
+    s = _UUID.sub(" ", name)
+
+    def weg(m):
+        w = m.group()
+        if len(w) >= 8 and _HEX.fullmatch(w) and any(c.isalpha() for c in w) and any(c.isdigit() for c in w):
+            return " "
+        return w
+    return _WORT.sub(weg, s)
+
+
+def datum_im_namen(name: str) -> tuple[str | None, str | None]:
+    """(Jahr, Monat) aus einem Datum im Dateinamen, z. B. IMG-20190714-WA0001.jpg, Screenshot_2021-05-01,
+    PXL_20230810_093000. Nur gueltige Kalendertage, nicht in der Zukunft, keine Null-Daten, keine Kennungen."""
+    import datetime as _dt
+    heute = _dt.date.today()
+    for m in DATUM_IM_NAMEN.finditer(_ohne_kennungen(name)):
+        j, mo, t = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        try:
+            d = _dt.date(j, mo, t)
+        except ValueError:
+            continue
+        if (j, mo, t) in NULL_DATEN or d > heute:
+            continue
+        return m.group(1), m.group(2)
+    return None, None
+
 # Reihenfolge: echtes Aufnahmedatum zuerst; das Dateidatum zaehlt nie (aendert sich beim Kopieren)
 DATUM_TAGS = ["SubSecDateTimeOriginal", "DateTimeOriginal", "CreationDate", "CreateDate", "MediaCreateDate",
-              "TrackCreateDate", "DateTimeCreated", "DigitalCreationDateTime", "GPSDateTime"]
+              "TrackCreateDate", "DateTimeCreated", "DateCreated", "DigitalCreationDateTime", "GPSDateTime"]
 
 STANDARD = {"quellordner": "", "zielordner": "", "monatsordner": False, "modus": "kopieren"}
 BESTAETIGUNG = "VERSCHIEBEN"      # muss zum Verschieben eingetippt werden
@@ -203,11 +240,12 @@ def datum_aus(meta: dict, name: str) -> tuple[str | None, str | None, str]:
     for tag in DATUM_TAGS:
         v = str(meta.get(tag) or "")
         m = re.match(r"((?:18|19|20)\d\d)[:\-](\d\d)[:\-](\d\d)", v)
-        if m and 1 <= int(m.group(2)) <= 12 and m.group(1) != "0000":
+        if m and 1 <= int(m.group(2)) <= 12 and m.group(1) != "0000" \
+                and (int(m.group(1)), int(m.group(2)), int(m.group(3))) not in NULL_DATEN:   # leeres Datumsfeld
             return m.group(1), m.group(2), tag
-    m = DATUM_IM_NAMEN.search(name)
-    if m:
-        return m.group(1), m.group(2), "Dateiname"
+    j, mo = datum_im_namen(name)
+    if j:
+        return j, mo, "Dateiname"
     return None, None, "kein Datum"
 
 
