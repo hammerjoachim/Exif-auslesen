@@ -72,16 +72,42 @@ Gruen "Python: $Py"
 if (-not (Test-Path (Join-Path $Vendor "exiftool.exe"))) {
   Write-Host "-> Lade ExifTool fuer Windows ..."
   $ok = $false
-  try {
-    $ver = (Invoke-WebRequest -UseBasicParsing -Uri "https://exiftool.org/ver.txt").Content.Trim()
+  $curl = Join-Path $env:SystemRoot "System32\curl.exe"
+  function Lade($Url, $Ziel) {
+    # curl.exe (ab Windows 10 eingebaut) ist schneller und robuster; sonst PowerShell
+    if (Test-Path $curl) {
+      & $curl --fail --location --silent --show-error --retry 2 --connect-timeout 20 --max-time 900 -A "Wget" -o $Ziel $Url
+      return ($LASTEXITCODE -eq 0 -and (Test-Path $Ziel) -and (Get-Item $Ziel).Length -gt 1000000)
+    }
+    try {
+      Invoke-WebRequest -UseBasicParsing -UserAgent "Wget" -TimeoutSec 900 -Uri $Url -OutFile $Ziel
+      return ((Test-Path $Ziel) -and (Get-Item $Ziel).Length -gt 1000000)
+    } catch { Write-Host "     $($_.Exception.Message)"; return $false }
+  }
+  # aktuelle Version: von exiftool.org, sonst aus der Dateiliste bei SourceForge
+  $ver = $null
+  try { $ver = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Uri "https://exiftool.org/ver.txt").Content.Trim() } catch {}
+  if (-not $ver) {
+    try {
+      $liste = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -UserAgent "Wget" -Uri "https://sourceforge.net/projects/exiftool/files/").Content
+      $ver = ([regex]::Matches($liste, 'exiftool-(\d+\.\d+)_64\.zip') | ForEach-Object { [version]$_.Groups[1].Value } | Sort-Object -Descending | Select-Object -First 1).ToString()
+    } catch {}
+  }
+  if ($ver) {
+    Write-Host "   Version $ver"
     $quellen = @("https://exiftool.org/exiftool-$($ver)_64.zip",
+                 "https://downloads.sourceforge.net/project/exiftool/exiftool-$($ver)_64.zip",
                  "https://sourceforge.net/projects/exiftool/files/exiftool-$($ver)_64.zip/download")
+    $zip = Join-Path $env:TEMP "exiftool-fotoarchiv.zip"
+    $tmp = Join-Path $env:TEMP "exiftool-fotoarchiv"
+    $n = 0
     foreach ($q in $quellen) {
+      $n++
+      Write-Host "   Quelle $n von $($quellen.Count): $q"
+      Remove-Item $zip -Force -ErrorAction SilentlyContinue
+      if (-not (Lade $q $zip)) { Gelb "   nicht erreichbar - versuche die naechste Quelle"; continue }
       try {
-        $zip = Join-Path $env:TEMP "exiftool-exif.zip"
-        $tmp = Join-Path $env:TEMP "exiftool-exif"
         if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
-        Invoke-WebRequest -UseBasicParsing -UserAgent "Wget" -Uri $q -OutFile $zip
         Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
         $exe = Get-ChildItem -LiteralPath $tmp -Recurse -Filter "exiftool*.exe" | Select-Object -First 1
         if ($exe) {
@@ -90,13 +116,17 @@ if (-not (Test-Path (Join-Path $Vendor "exiftool.exe"))) {
           Rename-Item -LiteralPath (Join-Path $Vendor $exe.Name) -NewName "exiftool.exe" -Force
           $ok = $true
         }
-        Remove-Item $zip -Force -ErrorAction SilentlyContinue
-        Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
-        if ($ok) { break }
-      } catch { Gelb "Quelle nicht erreichbar: $q" }
+      } catch { Gelb "   Archiv fehlerhaft: $($_.Exception.Message)" }
+      Remove-Item $zip -Force -ErrorAction SilentlyContinue
+      Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+      if ($ok) { break }
     }
-  } catch { Gelb "ExifTool-Version konnte nicht ermittelt werden." }
-  if ($ok) { Gruen "ExifTool installiert." } else { Rot "ExifTool konnte nicht installiert werden. Bitte von https://exiftool.org das 'Windows Executable' laden und als vendor\exiftool\exiftool.exe ablegen." }
+  } else { Gelb "ExifTool-Version konnte nicht ermittelt werden (Internetverbindung?)." }
+  if ($ok) { Gruen "ExifTool installiert." } else {
+    Rot "ExifTool konnte nicht installiert werden."
+    Write-Host "Abhilfe: Installation spaeter erneut starten - oder von https://exiftool.org das 'Windows Executable' (64-bit, ZIP) laden,"
+    Write-Host "entpacken und den Inhalt nach $Vendor kopieren; 'exiftool(-k).exe' in 'exiftool.exe' umbenennen."
+  }
 }
 
 # ------------------------------------------------------------------ Verknuepfung
