@@ -15,7 +15,8 @@ Jede ZIP-Datei ist eine **vollständige, eigenständige Installation**.
 
 | Version | Inhalt | Download | Versionszweig |
 |---|---|---|---|
-| **1.2.6** (aktuell) | Fotos, die im Quellordner mehrfach identisch liegen (z. B. in 2014 und 2014-2021, auch unter anderem Namen), werden nur einmal abgelegt; Hinweis in der Vorschau, Vermerk im Bericht, beim Verschieben bleiben die Doppelten im Quellordner | [Exif-auslesen-1.2.6.zip](downloads/Exif-auslesen-1.2.6.zip?raw=true) | [version-1.2.6](../../tree/version-1.2.6) |
+| **1.2.7** (aktuell) | Installer (Mac und Windows): ExifTool-Download mit Zeitgrenzen und Fortschrittsanzeige, vier Quellen – kein endloses Warten mehr | [Exif-auslesen-1.2.7.zip](downloads/Exif-auslesen-1.2.7.zip?raw=true) | [version-1.2.7](../../tree/version-1.2.7) |
+| **1.2.6** | Fotos, die im Quellordner mehrfach identisch liegen (z. B. in 2014 und 2014-2021, auch unter anderem Namen), werden nur einmal abgelegt; Hinweis in der Vorschau, Vermerk im Bericht, beim Verschieben bleiben die Doppelten im Quellordner | [Exif-auslesen-1.2.6.zip](downloads/Exif-auslesen-1.2.6.zip?raw=true) | [version-1.2.6](../../tree/version-1.2.6) |
 | **1.2.5** | Windows-Installer: ExifTool-Download robuster (curl.exe, drei Quellen inkl. SourceForge-Spiegel, verständliche Fehlermeldungen) | [Exif-auslesen-1.2.5.zip](downloads/Exif-auslesen-1.2.5.zip?raw=true) | [version-1.2.5](../../tree/version-1.2.5) |
 | **1.2.4** | Datum: zufällige Kennungen im Dateinamen (z. B. Messenger-UUIDs) und leere Datumsfelder (1.1.1904 / 1.1.1970) werden nicht mehr als Datum gewertet – solche Dateien kommen nach Ohne_Datum statt nach 1904 | [Exif-auslesen-1.2.4.zip](downloads/Exif-auslesen-1.2.4.zip?raw=true) | [version-1.2.4](../../tree/version-1.2.4) |
 | **1.2.3** | Versehentlich geschützte Fotos werden wie alle anderen behandelt, auch beim Verschieben | [Exif-auslesen-1.2.3.zip](downloads/Exif-auslesen-1.2.3.zip?raw=true) | [version-1.2.3](../../tree/version-1.2.3) |
