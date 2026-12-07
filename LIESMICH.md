@@ -76,6 +76,8 @@ als Textmenü im Terminal.
 2. fehlt es: aus einem Datum im **Dateinamen**, z. B. WhatsApp `IMG-20190714-WA0001.jpg`,
 3. sonst kommt die Datei nach **`Ohne_Datum`**.
 
+Liegt ein Foto im Quellordner **mehrfach identisch** vor (z. B. in `2014` und `2014-2021`, auch unter anderem Namen), wird es nur **einmal** abgelegt. Die weiteren Exemplare stehen im Bericht als „doppelt in der Quelle“; beim Verschieben bleiben sie im Quellordner liegen.
+
 Zufällige Kennungen im Dateinamen (z. B. `e232c486-b869-4233-abfc-19040927a3f8.jpg` von Messengern) gelten **nicht** als Datum.
 Ebenso ein leeres Datumsfeld, das manche Geräte als 1.1.1904 bzw. 1.1.1970 speichern (bis Version 1.2.3 landeten solche Dateien im Ordner `1904`).
 

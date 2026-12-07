@@ -90,6 +90,7 @@ DATUM_TAGS = ["SubSecDateTimeOriginal", "DateTimeOriginal", "CreationDate", "Cre
 
 STANDARD = {"quellordner": "", "zielordner": "", "monatsordner": False, "modus": "kopieren"}
 BESTAETIGUNG = "VERSCHIEBEN"      # muss zum Verschieben eingetippt werden
+DOPPELT = "doppelt in der Quelle"
 WARNUNG_VERSCHIEBEN = (
     "VERSCHIEBEN heisst: Die Originale werden aus dem Quellordner in die Jahresordner verlegt.\n"
     "Danach liegen sie NICHT mehr im Quellordner. Das spart den doppelten Speicherplatz.\n"
@@ -457,12 +458,34 @@ def planen(e: dict, melde=None) -> dict:
     belegt: set = set()
     plan = []   # (quelle, ziel, status, info)
     ziel_von: dict[Path, Path] = {}
+    status_von: dict[Path, str] = {}
+    # Fotos, die in der Quelle mehrfach identisch vorkommen (z. B. in "2014" und "2014-2021"), nur einmal ablegen.
+    # Verglichen wird der Inhalt (SHA-256), nur bei gleicher Dateigroesse.
+    stapel: dict[int, list[Path]] = defaultdict(list)
+    pruefsummen: dict[Path, str] = {}
+
+    def _h(x: Path) -> str:
+        if x not in pruefsummen:
+            pruefsummen[x] = sha256(x)
+        return pruefsummen[x]
     reihe = sorted(medien, key=lambda x: (info[x]["jahr"] or "9999", info[x]["monat"] or "99", str(x)))
     for n, p in enumerate(reihe, 1):
         i = info[p]
         ordner = zielordner_fuer(ziel, i["jahr"], i["monat"], e["monatsordner"])
         z, status = freier_name(ordner, p.name, p, belegt)
+        try:
+            gr = p.stat().st_size
+        except OSError:
+            gr = -1
+        if gr >= 0:
+            frueher = next((q for q in stapel[gr] if _h(q) == _h(p)), None) if stapel.get(gr) else None
+            stapel[gr].append(p)
+            if frueher is not None and status == "neu":
+                belegt.discard(os.path.normcase(str(z)))
+                z, status = ziel_von[frueher], DOPPELT
+                i = info[p] = dict(i, doppelt_von=str(frueher.relative_to(quelle)))
         ziel_von[p] = z
+        status_von[p] = status
         plan.append((p, z, status, i))
         if n % 200 == 0:
             melde("Zielordner prüfen", n, len(reihe))
@@ -476,7 +499,10 @@ def planen(e: dict, melde=None) -> dict:
             neu_ = ziel_von[haupt]
             name = neu_.name + b.name[len(haupt.name):] if b.name.lower().startswith(haupt.name.lower()) \
                 else neu_.stem + b.name[len(b.name.split(".")[0]):]
-        z, status = freier_name(ordner, name, b, belegt)
+        if haupt and status_von.get(haupt) == DOPPELT:     # Begleitdatei eines doppelten Fotos: ebenfalls nicht
+            z, status = ziel_von[haupt].parent / name, DOPPELT
+        else:
+            z, status = freier_name(ordner, name, b, belegt)
         plan.append((b, z, status, i))
 
     # Zusammenfassung
@@ -500,6 +526,9 @@ def planen(e: dict, melde=None) -> dict:
             "bytes_neu": bytes_neu, "frei": frei, "je_jahr": dict(je_jahr),
             "je_monat": {j: dict(m) for j, m in je_monat.items()},
             "aus_namen": sum(1 for x in plan if x[3]["quelle_datum"] == "Dateiname"),
+            "doppelt": sum(1 for x in plan if x[2] == DOPPELT and art_von(x[0]) != "begleit"),
+            "doppelt_beispiele": [f"{x[0].relative_to(quelle)} = {x[3].get('doppelt_von', '')}"
+                                  for x in plan if x[2] == DOPPELT and art_von(x[0]) != "begleit"][:3],
             "monatsordner": e["monatsordner"], "modus": modus, "gleiche_platte": gleich_pl, "platz": platz}
 
 
@@ -558,6 +587,9 @@ def auslesen(e: dict) -> None:
                       "Andere Festplatte: erst kopieren und per SHA-256 pruefen, dann das Original entfernen."))
         if pl["vorhanden"]:
             print(f"  {pl['vorhanden']} Original(e) mit identischer Datei im Ziel bleiben im Quellordner liegen.")
+    if pl.get("doppelt"):
+        gelb(f"  {pl['doppelt']} Foto(s) liegen in der Quelle mehrfach identisch und werden nur einmal abgelegt"
+             f" (z. B. {'; '.join(pl['doppelt_beispiele'][:2])}).")
     else:
         print("  Die Originale bleiben unveraendert. Es werden nur Kopien angelegt.")
     if not pl["neu"]:
@@ -599,9 +631,11 @@ def bericht(ziel: Path, plan, ergebnis: dict, sonstige: list[Path], verschiebe: 
                     "Datum aus", "Kamera", "Ziel", "Status"])
         for src, dst, status, i in plan:
             if verschiebe:
-                st = ergebnis.get(src, "Original belassen – identische Datei schon im Ziel" if status != "neu" else "nicht verschoben")
+                st = ergebnis.get(src, ("Original belassen – doppelt in der Quelle, nur einmal abgelegt" if status == DOPPELT
+                                        else "Original belassen – identische Datei schon im Ziel") if status != "neu" else "nicht verschoben")
             else:
-                st = ergebnis.get(src, "schon vorhanden (identisch)" if status != "neu" else "nicht kopiert")
+                st = ergebnis.get(src, ("doppelt in der Quelle – nur einmal abgelegt" if status == DOPPELT
+                                        else "schon vorhanden (identisch)") if status != "neu" else "nicht kopiert")
             w.writerow([str(src), art_von(src), i["jahr"] or "", MONATE[int(i["monat"]) - 1] if i["monat"] else "",
                         i["datum"], i["quelle_datum"], i["kamera"], str(dst), st])
         for s in sonstige:

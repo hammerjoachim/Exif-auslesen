@@ -92,6 +92,7 @@ def vorschau_json(pl: dict) -> dict:
             "groesse_frei": P.groesse(pl["frei"]) if pl["frei"] is not None else "",
             "zu_wenig_platz": pl["frei"] is not None and pl["frei"] < pl["platz"] * 1.05,
             "aus_namen": pl["aus_namen"], "ohne_datum": pl["je_jahr"].get(P.OHNE_DATUM, 0),
+            "doppelt": pl.get("doppelt", 0), "doppelt_beispiele": pl.get("doppelt_beispiele", []),
             "monatsordner": pl["monatsordner"], "jahre": jahre, "modus": pl["modus"],
             "gleiche_platte": pl["gleiche_platte"], "platz": pl["platz"], "groesse_platz": P.groesse(pl["platz"])}
 
@@ -114,7 +115,8 @@ def liste(jahr: str, grenze: int = 3000) -> dict:
             rel_z = str(dst)
         zeilen.append({"datei": rel_q, "ziel": rel_z, "monat": MONATE_ANZEIGE[int(i["monat"]) - 1] if i["monat"] else "",
                        "datum": i["datum"], "datum_aus": i["quelle_datum"], "kamera": i["kamera"],
-                       "status": "neu" if status == "neu" else "schon vorhanden", "art": P.art_von(src)})
+                       "status": "neu" if status == "neu" else "doppelt (nur einmal)" if status == P.DOPPELT else "schon vorhanden",
+                       "art": P.art_von(src)})
     return {"dateien": zeilen[:grenze], "mehr": max(0, len(zeilen) - grenze)}
 
 
