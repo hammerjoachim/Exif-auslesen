@@ -15,7 +15,8 @@ Jede ZIP-Datei ist eine **vollständige, eigenständige Installation**.
 
 | Version | Inhalt | Download | Versionszweig |
 |---|---|---|---|
-| **1.2.5** (aktuell) | Windows-Installer: ExifTool-Download robuster (curl.exe, drei Quellen inkl. SourceForge-Spiegel, verständliche Fehlermeldungen) | [Exif-auslesen-1.2.5.zip](downloads/Exif-auslesen-1.2.5.zip?raw=true) | [version-1.2.5](../../tree/version-1.2.5) |
+| **1.2.6** (aktuell) | Fotos, die im Quellordner mehrfach identisch liegen (z. B. in 2014 und 2014-2021, auch unter anderem Namen), werden nur einmal abgelegt; Hinweis in der Vorschau, Vermerk im Bericht, beim Verschieben bleiben die Doppelten im Quellordner | [Exif-auslesen-1.2.6.zip](downloads/Exif-auslesen-1.2.6.zip?raw=true) | [version-1.2.6](../../tree/version-1.2.6) |
+| **1.2.5** | Windows-Installer: ExifTool-Download robuster (curl.exe, drei Quellen inkl. SourceForge-Spiegel, verständliche Fehlermeldungen) | [Exif-auslesen-1.2.5.zip](downloads/Exif-auslesen-1.2.5.zip?raw=true) | [version-1.2.5](../../tree/version-1.2.5) |
 | **1.2.4** | Datum: zufällige Kennungen im Dateinamen (z. B. Messenger-UUIDs) und leere Datumsfelder (1.1.1904 / 1.1.1970) werden nicht mehr als Datum gewertet – solche Dateien kommen nach Ohne_Datum statt nach 1904 | [Exif-auslesen-1.2.4.zip](downloads/Exif-auslesen-1.2.4.zip?raw=true) | [version-1.2.4](../../tree/version-1.2.4) |
 | **1.2.3** | Versehentlich geschützte Fotos werden wie alle anderen behandelt, auch beim Verschieben | [Exif-auslesen-1.2.3.zip](downloads/Exif-auslesen-1.2.3.zip?raw=true) | [version-1.2.3](../../tree/version-1.2.3) |
 | **1.2.2** | Fehler „Operation not permitted“ beim Kopieren von Fotos mit Archiv- bzw. Sperr-Kennzeichen (z. B. von der Speicherkarte oder in der Kamera geschützt) behoben | [Exif-auslesen-1.2.2.zip](downloads/Exif-auslesen-1.2.2.zip?raw=true) | [version-1.2.2](../../tree/version-1.2.2) |
