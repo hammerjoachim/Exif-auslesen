@@ -96,8 +96,8 @@ if (-not (Test-Path (Join-Path $Vendor "exiftool.exe"))) {
   if ($ver) {
     Write-Host "   Version $ver"
     $quellen = @("https://exiftool.org/exiftool-$($ver)_64.zip",
-                 "https://downloads.sourceforge.net/project/exiftool/exiftool-$($ver)_64.zip",
-                 "https://sourceforge.net/projects/exiftool/files/exiftool-$($ver)_64.zip/download")
+                 "https://sourceforge.net/projects/exiftool/files/exiftool-$($ver)_64.zip/download",
+                 "https://downloads.sourceforge.net/project/exiftool/exiftool-$($ver)_64.zip")
     $zip = Join-Path $env:TEMP "exiftool-fotoarchiv.zip"
     $tmp = Join-Path $env:TEMP "exiftool-fotoarchiv"
     $n = 0

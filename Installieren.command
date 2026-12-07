@@ -66,13 +66,37 @@ if hat_exiftool; then
   gruen "ExifTool ist vorhanden."
 else
   echo "-> Lade ExifTool (Phil Harvey) ..."
-  VER="$(curl -fsSL https://exiftool.org/ver.txt 2>/dev/null | tr -d '[:space:]')"
+  # Zeitgrenzen, damit ein haengender Server die Installation nicht blockiert
+  VER="$(curl -fsSL --connect-timeout 15 --max-time 30 https://exiftool.org/ver.txt 2>/dev/null | tr -d '[:space:]')"
+  if [ -z "$VER" ]; then   # Ersatz: neueste Version aus der Dateiliste bei SourceForge
+    VER="$(curl -fsSL --connect-timeout 15 --max-time 60 https://sourceforge.net/projects/exiftool/files/ 2>/dev/null \
+      | grep -o 'Image-ExifTool-[0-9][0-9.]*\.tar\.gz' | sed 's/Image-ExifTool-//; s/\.tar\.gz//' | sort -t. -k1,1n -k2,2n | tail -1)"
+  fi
   TMP="$(mktemp -d)"; OK=0
   if [ -n "$VER" ]; then
+    echo "   Version $VER"
+    N=0
     for URL in "https://exiftool.org/Image-ExifTool-$VER.tar.gz" \
-               "https://sourceforge.net/projects/exiftool/files/Image-ExifTool-$VER.tar.gz/download"; do
-      if curl -fsSL -o "$TMP/et.tgz" "$URL" && tar -xzf "$TMP/et.tgz" -C "$DIR/vendor"; then OK=1; break; fi
+               "https://sourceforge.net/projects/exiftool/files/Image-ExifTool-$VER.tar.gz/download" \
+               "https://downloads.sourceforge.net/project/exiftool/Image-ExifTool-$VER.tar.gz" \
+               "https://github.com/exiftool/exiftool/archive/refs/tags/$VER.tar.gz"; do
+      N=$((N + 1))
+      echo "   Quelle $N von 4: $URL"
+      rm -rf "$TMP/x" "$TMP/et.tgz"; mkdir -p "$TMP/x"
+      if curl -fL --connect-timeout 20 --max-time 600 --retry 2 --progress-bar -o "$TMP/et.tgz" "$URL" \
+         && tar -xzf "$TMP/et.tgz" -C "$TMP/x" 2>/dev/null; then
+        # Ordner mit dem Programm "exiftool" und dem Unterordner "lib" suchen (Aufbau je nach Quelle verschieden)
+        ET="$(find "$TMP/x" -maxdepth 2 -type f -name exiftool | head -1)"
+        if [ -n "$ET" ] && [ -d "$(dirname "$ET")/lib" ]; then
+          rm -rf "$DIR/vendor/Image-ExifTool-$VER"
+          mv "$(dirname "$ET")" "$DIR/vendor/Image-ExifTool-$VER" && chmod +x "$DIR/vendor/Image-ExifTool-$VER/exiftool" && OK=1
+        fi
+      fi
+      if [ $OK -eq 1 ]; then break; fi
+      gelb "   nicht erreichbar - versuche die naechste Quelle"
     done
+  else
+    gelb "ExifTool-Version konnte nicht ermittelt werden (Internetverbindung?)."
   fi
   if [ $OK -eq 0 ] && command -v brew >/dev/null 2>&1; then
     echo "-> Versuche Installation ueber Homebrew ..."
